@@ -1,8 +1,8 @@
-7d029175b3c9ad926fcafd197e5f7af2f97c0a31411c73290988a93bc3e8cc24  ./.gitignore
+b25de45288a2b426112ff248ec8bbcca2747c2e20c55e1f3f9c54ebf3c19eb54  ./.gitignore
 2d82cb781bca418ef49f7353c00ec65e4a37f7c3ffbe2cead6b322ca0537cd77  ./CHANGELOG.md
 83186b2bfd0493f148881e410c0af225583c56e29e4dc92c7c476c561d2677db  ./LICENSE
-2318522ebf8e43eb6d31aa4c0d2910d4bc1cba195ec701b2651a1bf05f8dcf1d  ./README.md
-ebed462d4835e239105970ca5c1e586a35df3b78cf6206fba9fba6caf0cec1ca  ./README_RU.md
+413ef9b3fa72c171e40cb98895f063dd6fec8190fb2e7413b6b3b3737a7a5bf9  ./README.md
+12ea53ab7e14a1ced38fc019d89842596233e788e5a338f44edc20c57b252ccd  ./README_RU.md
 05ca22fc41bd11315142b0fa8c49e7a9a861fed3a2f421aee1bdfb9dd2df4a75  ./THIRD_PARTY.md
 e3e42c0625763d8e3750871dc3ca4a5a5bc4f84783aa468e5425a7e766a32927  ./docs/screenshots/installed-mods.png
 532197e8ed7d5161beb7ed0a52d6825fd8db5da218c87197039f49541d9d00b2  ./docs/screenshots/mod-settings.png
@@ -23,15 +23,14 @@ be6bc570afd2b1d51ca7e1f94e097bb5047615695b97fb42a20dbdbb998ae7f8  ./examples/Leo
 7d03172fe49e3f60466badac47b3ddf015c3b3c5bca7afbdf55921f21c030c3d  ./licenses/VISE-MIT.txt
 86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14  ./licenses/nlohmann-json-MIT.txt
 63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177  ./licenses/winpthreads.txt
-6bb3d346231adbdcec5843f2761b6b9298fb51d5ed1ccc09c957df868a2bb311  ./packages/mcm/assets/LeonidaCondensed-Bold.ttf
-0fd731a904b729a4e02eaf5e8ebd06783edd9abe400e8882760160230675b652  ./packages/mcm/assets/Oswald-OFL.txt
-43d1b1eb21a2cd893dd62f77bcf57d01948ea2ec6ab7f834d1cddab36c3b6b93  ./packages/mcm/vise.mod.json
-284a68aad9e744af1871f4408b01f1caa24d0a14fb58d3863167070a3f3e1308  ./source/CMakeLists.txt
+e6c7632c3ba5960510fe12cdd9a0888cdf306d6c5bc1afbba2ce2560d5616a13  ./source/CMakeLists.txt
 2db4202bb8c0463c2eb316985c725eda1c2a89ab5459792906fd4b9f4493676a  ./source/CORE_API.md
 59098fab8622c01ed5938448639cf6a09b7667eeba61e368013eaa7f4b93c2a0  ./source/LOCAL_UI_ASSETS.md
 966d7ac2286ab7612f2e921f29bfe91ee80555c9b06b63c591a5e3258aee4034  ./source/PERSISTENCE_CHECK.md
 ce9543477d427aed43307ec552eb756875473b969c9dca0bde19900989a3470a  ./source/PROTOCOL.md
 05ca22fc41bd11315142b0fa8c49e7a9a861fed3a2f421aee1bdfb9dd2df4a75  ./source/THIRD_PARTY.md
+6bb3d346231adbdcec5843f2761b6b9298fb51d5ed1ccc09c957df868a2bb311  ./source/assets/LeonidaCondensed-Bold.ttf
+0fd731a904b729a4e02eaf5e8ebd06783edd9abe400e8882760160230675b652  ./source/assets/Oswald-OFL.txt
 9b34e8433143f80cc89cb02065580454a2730e24b42a57dc880b2d09d447c832  ./source/brand/README.md
 289cf13d36b987cdf3416a1ec9d9cf5e0475a6f897f884d8699204df758ed709  ./source/brand/leonida-mcm-256.png
 a18fe79fd379d3b8c8141517a5a7fd25f160d13e24986c9fb5770810577f5bab  ./source/brand/leonida-mcm-32.png
@@ -55,3 +54,4 @@ b8e50ab9d385087238f19b8f0120415edfc4a490960bb626b8fa547c3c3e2491  ./source/tests
 e2f26237cd26b94fe9471b0e423755ac7ca6288dfafee5d735843da33db722f5  ./source/tools/convert_local_game_font.py
 74fc94c2a1b47339b0f2c9336552c8b3eab45b359adf1beff884c5a359d46e93  ./source/tools/convert_local_game_textures.py
 20721fd1c049b3ded58e319664962241f70bcedde75cea04d8915d4f6120c9e2  ./source/tools/make_condensed_font.py
+43d1b1eb21a2cd893dd62f77bcf57d01948ea2ec6ab7f834d1cddab36c3b6b93  ./source/vise.mod.json

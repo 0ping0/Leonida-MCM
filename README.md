@@ -114,12 +114,18 @@ The source is in `source/`. Win64 plugin built with LLVM-MinGW
 cd source
 x86_64-w64-mingw32-clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iinclude -shared -static src/pause_overlay.cpp -lshell32 -luser32 -o MCM.asi
 ```
-Copy the resulting MCM.asi to packages/mcm/plugins. For CMake:
+To assemble the installable package manually, stage MCM.asi under
+`packages/mcm/plugins`, `source/vise.mod.json` under `packages/mcm`, and
+the two files in `source/assets` under `packages/mcm/assets`.
+There is intentionally no ready-to-install root packages directory in this source repository.
+For CMake:
 ```sh
 cmake -S source -B build -DBUILD_TESTING=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix dist
 ```
+The install step generates `dist/packages/mcm` on a Windows plugin build.
 Portable Linux checks: configure with `-DMCM_BUILD_PLUGIN=OFF`.
 The optional Example tests use the Luau command-line VM (0.748):
 ```sh

@@ -11,8 +11,8 @@
 *.log
 __pycache__/
 *.pyc
-/packages/mcm/assets/local_game/
-/packages/.disabled/
+/packages/
+/dist/
 **/.data/
 *.ttpf
 *.gfx
