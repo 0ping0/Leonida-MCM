@@ -1,0 +1,126 @@
+<p align="center"><img src="source/brand/leonida-mcm-256.png" width="128" alt="Leonida MCM logo"></p>
+
+# Leonida MCM — 0.1.0
+
+**An in-game Mod Configuration Menu for GTA VI, powered by VISE.**
+
+[Русский README](README_RU.md) · [Developer guide](examples/Leonida-MCM-Example/GETTING_STARTED.md) · [Protocol](source/PROTOCOL.md) · [License](LICENSE)
+
+Leonida MCM gives participating mods a central, game-inspired settings screen
+accessible directly from the pause menu. This is a standalone MCM interface
+and framework, not a trainer, launcher or automatic editor of arbitrary mod
+configuration files. A mod author explicitly opts in through the public
+`mcm.v1` event protocol. The mod continues to own its settings and behavior.
+
+## Features
+- One pause-menu entry, scrollable mod tabs and categorized controls: switches,
+  integer/decimal sliders, option lists, optional free keyboard bindings,
+  and controller profiles.
+- Explicit Apply and discard; scoped single-setting and current-tab reset.
+- Local pending-intent recovery for approved edits if the game closes before
+  VISE delivers a script tick. Optional restart-required confirmation.
+- English and Russian; native backdrop and prompt atlas where available,
+  with bundled OFL font/fallback visuals.
+- Read-only installed-mod inventory; unadapted mods do not get fake settings.
+- Annotated example package, minimal one-switch tutorial, protocol reference
+  and portable validation tests.
+
+## Requirements
+
+- Windows x64, GTA VI build 1.0.2.1, a working compatible
+  [VISE installation](https://github.com/letilav0/VISE/releases).
+- VISE host ABI 1.11 (VISE 1.2.0+); recommended/tested version 1.2.1.
+  Compatibility with other builds, runners or future versions is not guaranteed.
+- The MCM package does not contain the game, a runner, VISE or ViceHook.
+  Do not install a second loader.
+
+## Install / update
+
+Download the Win64 release archive, **not** GitHub's automatic source archive.
+With the game closed, copy only the `packages/mcm` directory into the VISE
+root's `packages` directory (the VISE root contains `vise_core.dll`).
+The resulting path is `<VISE root>/packages/mcm/plugins/MCM.asi`.
+Launch the game, open Pause and choose **Leonida MCM**.
+
+On update, replace only that package. Keep VISE mod-storage files and
+`%LOCALAPPDATA%/LeonidaMCM`. An optional local-only skin is not required;
+preserve its `assets/local_game` folder if you prepared one yourself.
+Uninstall by removing `packages/mcm` with the game closed. Do not delete
+other mod packages, settings or story saves.
+
+The optional **Leonida MCM Example** is in
+`examples/Leonida-MCM-Example/packages/leonida_mcm_example`. Copy it to
+`packages` only if you want to test the controls or develop a mod.
+
+## Controls
+
+| Action | Controller | Keyboard |
+|---|---|---|
+| Change mod tab | LB / RB | Q / E |
+| Select row / change value | D-pad | Arrow keys |
+| Toggle switch / capture keyboard binding | A | Enter |
+| Apply all drafts | X (tap) | X (tap) |
+| Reset selected value | X (hold) | X (hold) |
+| Reset current mod tab | Y (hold) | Y (hold) |
+| Back / discard unapplied drafts | B (tap) | Esc / Backspace |
+| Clear keyboard binding during capture | — | Delete |
+
+Controller input uses the host/runner's XInput mapping; individual controller
+and runner combinations may differ. Exit the **pause menu** after Apply so
+VISE's script ticks resume and the mods receive their settings. A restart
+notice identifies settings whose runtime effect needs a game restart.
+
+## For developers
+
+Start with the [manual integration guide](examples/Leonida-MCM-Example/GETTING_STARTED.md)
+or the [minimal one-switch tutorial](examples/Leonida-MCM-Example/tutorial/minimal_adapter.luau).
+The full example shows all six setting types/use cases, validation, storage,
+acknowledgements, translations, key capture and startup recovery.
+
+Register a stable schema, respond to discover, verify each set request,
+acknowledge the actual canonical preference, and unregister on unload.
+Your mod remains independent and works without MCM. See [protocol reference](source/PROTOCOL.md).
+
+### Architecture
+
+MCM is hybrid by design: a portable C++20 core owns registration, validation,
+navigation and request/acknowledgement state; the Win64 VISE adapter supplies
+pause entry, rendering, input ownership and event transport. It uses its own
+scrollable tabs instead of VISE's native eight-tab settings-page layout
+(16 registered mods / 128 total configurable and informational rows).
+No new game hooks or custom game loader are installed. Game script callbacks
+are delivered only on a safe VISE script tick; MCM does not force the game to
+run while paused or change another mod's settings files directly.
+
+## Build and tests
+
+The source is in `source/`. Win64 plugin built with LLVM-MinGW
+20261215 UCRT x86-64:
+```sh
+cd source
+x86_64-w64-mingw32-clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iinclude -shared -static src/pause_overlay.cpp -lshell32 -luser32 -o MCM.asi
+```
+Copy the resulting MCM.asi to packages/mcm/plugins. For CMake:
+```sh
+cmake -S source -B build -DBUILD_TESTING=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+Portable Linux checks: configure with `-DMCM_BUILD_PLUGIN=OFF`.
+The optional Example tests use the Luau command-line VM (0.748):
+```sh
+python3 examples/Leonida-MCM-Example/tests/test_example.py /path/to/luau
+python3 examples/Leonida-MCM-Example/tests/test_minimal.py /path/to/luau
+```
+
+This first public version is a **0.x release**. Report bugs with the relevant
+VISE version, game build, controller/keyboard, steps and a sanitized vise.log.
+Back up your configs/saves before changing your mod setup.
+
+## License and credits
+
+Original MCM code is MIT. See [LICENSE](LICENSE) and
+[third-party notices](THIRD_PARTY.md) for SDK, JSON, font and static-runtime
+licenses. Thanks to VISE contributors and the modding community.
+No game files, extracted Rockstar artwork/fonts, or private player resources
+are distributed. Not affiliated with Rockstar Games, Take-Two or VISE.
