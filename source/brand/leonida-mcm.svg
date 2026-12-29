@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title description">
+  <title id="title">Leonida MCM</title>
+  <desc id="description">An L-shaped lower slider and two upper sliders form a compact configuration emblem in lilac and graphite.</desc>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="#171820" stroke="#484357" stroke-width="4"/>
+  <g fill="none" stroke="#C1AAFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M58 62V190H194"/>
+    <path d="M97 82H194"/>
+    <path d="M97 136H194"/>
+  </g>
+  <g fill="#FAF7FF" stroke="#171820" stroke-width="5">
+    <rect x="142" y="66" width="30" height="32" rx="11"/>
+    <rect x="110" y="120" width="30" height="32" rx="11"/>
+    <rect x="155" y="174" width="30" height="32" rx="11"/>
+  </g>
+</svg>
