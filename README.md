@@ -25,6 +25,20 @@ configuration files. A mod author explicitly opts in through the public
 - Annotated example package, minimal one-switch tutorial, protocol reference
   and portable validation tests.
 
+## Screenshots
+
+**Installed mods.** Read-only inventory of detected mods, with their names and versions in a dedicated tab.
+
+![Installed mods inventory in Leonida MCM](docs/screenshots/installed-mods.png)
+
+**Configurable mod page.** Switches, sliders, option lists, a free keyboard binding and a controller profile, with explicit Apply and scoped resets.
+
+![Example mod settings, keyboard binding and controller profile](docs/screenshots/mod-settings.png)
+
+**Restart required.** If a mod setting needs a game restart, its developer can declare `requires_restart: true`. Leonida MCM automatically displays a clear prompt so the player knows to restart GTA VI.
+
+![Restart-required confirmation in Leonida MCM](docs/screenshots/restart-required.png)
+
 ## Requirements
 
 - Windows x64, GTA VI build 1.0.2.1, a working compatible
