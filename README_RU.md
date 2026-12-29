@@ -38,10 +38,10 @@ Leonida MCM объединяет настройки совместимых мо�
 
 ## Требования и установка
 
-Windows x64, GTA VI 1.0.2.1 и рабочий
-[VISE](https://github.com/letilav0/VISE/releases) ABI 1.11 (VISE 1.2.0+,
-рекомендуемая проверенная версия 1.2.1). Другие сборки и контроллеры
-по отдельности не подтверждены. Не устанавливайте второй загрузчик.
+- Windows x64, GTA VI 1.0.2.1 и [VISE](https://github.com/letilav0/VISE) ABI 1.11 (VISE 1.2.0+).
+- Связанный проект: [ViceHook](https://github.com/0x000NULL/vicehook). Отдельно устанавливать ViceHook для Leonida MCM не требуется.
+
+**Протестировано на:** VODKA Launcher 0.9.2 и VISE 1.2.1.
 
 1. Скачайте Win64-архив из Releases, не автоматический Source code.
 2. Закройте GTA. Скопируйте `packages/mcm` в папку `packages` внутри VISE

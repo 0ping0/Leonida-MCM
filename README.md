@@ -41,12 +41,12 @@ configuration files. A mod author explicitly opts in through the public
 
 ## Requirements
 
-- Windows x64, GTA VI build 1.0.2.1, a working compatible
-  [VISE installation](https://github.com/letilav0/VISE/releases).
-- VISE host ABI 1.11 (VISE 1.2.0+); recommended/tested version 1.2.1.
-  Compatibility with other builds, runners or future versions is not guaranteed.
-- The MCM package does not contain the game, a runner, VISE or ViceHook.
-  Do not install a second loader.
+- Windows x64, GTA VI build 1.0.2.1, and [VISE](https://github.com/letilav0/VISE) host ABI 1.11 (VISE 1.2.0 or newer).
+- Related project: [ViceHook](https://github.com/0x000NULL/vicehook). A separate ViceHook installation is not required for Leonida MCM.
+
+**Tested on:** VODKA Launcher 0.9.2 and VISE 1.2.1.
+
+The MCM package does not contain the game, a runner, VISE or ViceHook.
 
 ## Install / update
 
