@@ -1,6 +1,6 @@
 <p align="center"><img src="source/brand/leonida-mcm-256.png" width="128" alt="Leonida MCM logo"></p>
 
-# Leonida MCM — 0.1.0
+# Leonida MCM — 0.1.1
 
 **An in-game Mod Configuration Menu for GTA VI, powered by VISE.**
 
@@ -18,7 +18,7 @@ configuration files. A mod author explicitly opts in through the public
   and controller profiles.
 - Explicit Apply and discard; scoped single-setting and current-tab reset.
 - Local pending-intent recovery for approved edits if the game closes before
-  VISE delivers a script tick. Optional restart-required confirmation.
+  VISE delivers a script tick. Session-only rows explicitly opt out. Optional restart-required confirmation.
 - English and Russian; native backdrop and prompt atlas where available,
   with bundled OFL font/fallback visuals.
 - Read-only installed-mod inventory; unadapted mods do not get fake settings.
@@ -27,7 +27,9 @@ configuration files. A mod author explicitly opts in through the public
 
 ## Screenshots
 
-**Installed mods.** Read-only inventory of detected mods, with their names and versions in a dedicated tab.
+Screenshots show the original 0.1.0 layout; 0.1.1 updates footer keyboard glyphs and version detection.
+
+**Installed mods.** Read-only inventory of detected mods. VISE package manifest versions take priority; standalone ASI/DLL file versions are read from standard PE VERSIONINFO (FileVersion, then ProductVersion). No execution, filename guesses, script parsing, or network calls. Unsupported/missing metadata remains Unknown. The inventory is bounded and updated on the existing background worker.
 
 ![Installed mods inventory in Leonida MCM](docs/screenshots/installed-mods.png)
 
@@ -44,19 +46,19 @@ configuration files. A mod author explicitly opts in through the public
 - Windows x64, GTA VI build 1.0.2.1, and [VISE](https://github.com/letilav0/VISE) host ABI 1.11 (VISE 1.2.0 or newer).
 - Related project: [ViceHook](https://github.com/0x000NULL/vicehook). A separate ViceHook installation is not required for Leonida MCM.
 
-**Tested on:** VODKA Launcher 0.9.2 and VISE 1.2.1.
+**In-game compatibility:** VODKA Launcher 0.9.2 and VISE 1.2.2 (feature-equivalent pre-release confirmed by the author). The public-version binary was rebuilt with the 0.1.1 version label and passed offline regression tests. Version 0.1.0 was tested with VISE 1.2.1.
 
 The MCM package does not contain the game, a runner, VISE or ViceHook.
 
 ## Install / update
 
-Download the Win64 release archive, **not** GitHub's automatic source archive.
+Use the installable Win64 release archive, not GitHub's automatic source archive.
 With the game closed, copy only the `packages/mcm` directory into the VISE
 root's `packages` directory (the VISE root contains `vise_core.dll`).
 The resulting path is `<VISE root>/packages/mcm/plugins/MCM.asi`.
 Launch the game, open Pause and choose **Leonida MCM**.
 
-On update, replace only that package. Keep VISE mod-storage files and
+From 0.1.0 or a prior test build, copy with replacement (same installed paths); no clean install needed. Keep VISE mod-storage files and
 `%LOCALAPPDATA%/LeonidaMCM`. An optional local-only skin is not required;
 preserve its `assets/local_game` folder if you prepared one yourself.
 Uninstall by removing `packages/mcm` with the game closed. Do not delete
@@ -133,7 +135,7 @@ python3 examples/Leonida-MCM-Example/tests/test_example.py /path/to/luau
 python3 examples/Leonida-MCM-Example/tests/test_minimal.py /path/to/luau
 ```
 
-This first public version is a **0.x release**. Report bugs with the relevant
+This is a **0.x release**. Report bugs with the relevant
 VISE version, game build, controller/keyboard, steps and a sanitized vise.log.
 Back up your configs/saves before changing your mod setup.
 
@@ -144,3 +146,28 @@ Original MCM code is MIT. See [LICENSE](LICENSE) and
 licenses. Thanks to VISE contributors and the modding community.
 No game files, extracted Rockstar artwork/fonts, or private player resources
 are distributed. Not affiliated with Rockstar Games, Take-Two or VISE.
+
+### Installed-version checks (0.1.1)
+The VISE 1.2.2 [package contract](https://github.com/letilav0/VISE/blob/v1.2.2/docs/modding-guide.md)
+specifies the optional free-form manifest version; flat scripts have no such
+field. The fixed version resource format follows Microsoft's
+[PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+and [VS_FIXEDFILEINFO](https://learn.microsoft.com/en-us/windows/win32/api/verrsrc/ns-verrsrc-vs_fixedfileinfo).
+The metadata reader rejects malformed and conflicting resources and reads at
+most 64 KiB from each candidate PE (file cap 128 MiB). No additional disk
+roots or network operations are used. Standard numeric versions may differ
+from a mod author's marketing/release tag. A missing resource never yields a
+guessed version. The background inventory keeps its existing 15-second scan
+interval, 512 candidates/128 rows; the game render callback does no disk I/O.
+
+For a real-resource fixture test with LLVM-MinGW, in addition to the portable
+synthetic fixture and render tests:
+
+```sh
+x86_64-w64-mingw32-windres source/tests/version_fixture.rc -O coff -o version_fixture.o
+x86_64-w64-mingw32-clang++ -shared -static source/tests/version_fixture.cpp version_fixture.o -o version_fixture.asi
+g++ -std=c++20 -O1 -UNDEBUG -I source/include source/tests/pause_overlay_test.cpp -pthread -o pause_test
+./pause_test version_fixture.asi
+```
+
+The generated fixture is test-only and does not ship in the mod package.

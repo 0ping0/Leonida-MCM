@@ -17,7 +17,10 @@ inline int64_t wall_seconds(){
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 inline J pending_schema(const Setting& s){
-    return J{{"kind",int(s.kind)},{"default",s.def},{"lo",s.lo},{"hi",s.hi},{"step",s.step},{"options",s.options},{"requires_restart",s.requires_restart}};
+    J schema{{"kind",int(s.kind)},{"default",s.def},{"lo",s.lo},{"hi",s.hi},{"step",s.step},{"options",s.options},{"requires_restart",s.requires_restart}};
+    // Normal schema shape remains byte-compatible with 0.1.0 journals.
+    if(s.session_only)schema["session_only"]=true;
+    return schema;
 }
 inline constexpr size_t JournalLimit=262144;
 inline std::optional<PendingMap> load_pending(const std::filesystem::path& file){

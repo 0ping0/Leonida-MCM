@@ -28,3 +28,10 @@ storage instance after flush. Do not run probes against an actual game
 directory. Native GTA/Windows testing is required for every new host or
 adapter version; individual alternative runner/controller setups are not
 guaranteed.
+
+## 0.1.1 session-only check
+The actual adapter approval/flush/STATE/reset regression verifies a temporary
+request has no on-disk intent, even on abrupt exit before the game tick.
+A legacy mixed journal recovers only the registered durable row and retires
+the session-only row. A failed mixed durable save leaves both drafts pending.
+The ordinary interrupted Apply, restart, language and force-stop tests remain.

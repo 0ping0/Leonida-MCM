@@ -20,10 +20,15 @@ struct DrawRect {float x,y,w,h,r,g,b,a,radius;};
 static std::vector<DrawRect> control_draws;
 static bool capture_controls=false;
 static bool capture_text=false;static std::vector<std::string> drawn_text;
+struct DrawText {float x,y,size;std::string value;};
+static std::vector<DrawText> control_texts;
 static void VISE_CALL rect(void*,float x,float y,float w,float h,float r,float g,float b,float a,float radius){
     ++draws;if(capture_controls)control_draws.push_back({x,y,w,h,r,g,b,a,radius});
 }
-static void VISE_CALL txt(void*,float,float,vise_str_view_t t,float,float,float,float,float,int32_t){++draws;if(capture_text)drawn_text.emplace_back(t.data,t.len);}
+static void VISE_CALL txt(void*,float x,float y,vise_str_view_t t,float scale,float,float,float,float,int32_t){
+    ++draws;if(capture_text)drawn_text.emplace_back(t.data,t.len);
+    if(capture_controls)control_texts.push_back({x,y,scale*22.f,std::string(t.data,t.len)});
+}
 static uint32_t next_canvas=100;static int uploaded=0,local_draws=0,destroyed=0;
 static std::map<uint32_t,std::pair<uint32_t,uint32_t>> canvas_sizes;
 static uint32_t VISE_CALL make_canvas(void*,uint32_t w,uint32_t h){assert(w&&h);auto id=++next_canvas;canvas_sizes[id]={w,h};return id;}
@@ -35,7 +40,7 @@ static int32_t VISE_CALL paint_canvas(void*,uint32_t id,float,float,float w,floa
 }
 static void VISE_CALL destroy_canvas(void*,uint32_t id){assert(canvas_sizes.erase(id)==1);++destroyed;}
 
-int main(){
+int main(int argc,char** argv){
     assert(keybind_name(0x361,Language::English)=="Ctrl+Shift+Num 1");
     assert(keybind_name(0x175,Language::Russian)=="Ctrl+F6");
     assert(keybind_code(0)&&keybind_code(0x41)&&!keybind_code(0x1b)&&!keybind_code(0x2e)&&!keybind_code(0x400));
@@ -294,6 +299,94 @@ int main(){
     Adapter::render(&a,&d);assert(a.draw_ready);
     assert(Adapter::select(&a,handle)==1&&a.active&&owns==1);
     Adapter::render(&a,&d);assert(!a.first_draw);
+    // Actual native pause render entrypoint, both keyboard and controller.
+    // Top bumpers retain their 33x20 footprint; normal footer keys are all
+    // 34px circles including multi-character labels. Check dimmed state,
+    // keyboard capture path, English/Russian headings and toggles/bind.
+    Adapter prompt_test;prompt_test.active=true;prompt_test.started=true;
+    prompt_test.f.session.enable_keybinds();prompt_test.f.session.receive(Reg,schema.dump());
+    prompt_test.f.tab=2;prompt_test.f.focus=1;prompt_test.f.normalize();
+    auto inspect_prompts=[&](bool pad,const std::vector<std::string>& expected){
+        prompt_test.f.pad_last=pad;control_draws.clear();control_texts.clear();capture_controls=true;
+        Adapter::render(&prompt_test,&d);capture_controls=false;
+        for(float x:{33.f,997.f})assert(std::count_if(control_draws.begin(),control_draws.end(),[&](const auto& r){return r.x==x&&r.y==82&&r.w==33&&r.h==20&&r.radius==3;})==1);
+        std::vector<DrawRect> keys;
+        for(auto& r:control_draws)if(r.y==1005&&r.w==34&&r.h==34){
+            assert(r.radius==17);keys.push_back(r);
+            auto it=std::find_if(control_draws.begin(),control_draws.end(),[&](const auto& i){return i.x==r.x+1.5f&&i.y==r.y+1.5f&&i.w==31&&i.h==31;});
+            assert(it!=control_draws.end()&&it->radius==16&&(it->r==1.f||it->r==.46f));
+        }
+        assert(keys.size()==expected.size());
+        for(size_t i=0;i<keys.size();++i){
+            auto& key=keys[i];
+            auto it=std::find_if(control_texts.begin(),control_texts.end(),[&](const auto& t){return std::abs(t.x-key.x-17)<.01f&&t.y>=1005&&t.y<1039&&t.value==expected[i];});
+            assert(it!=control_texts.end());
+            if(!pad)assert(it->value.size()*it->size*.6f<=34*.76f+.01f);
+        }
+        for(const auto& r:control_draws)assert(!(r.y==1005&&r.w==49&&r.h==49));
+        return keys;
+    };
+    auto keyboard_prompts=inspect_prompts(false,{"Esc","X","Y","X","Enter"});
+    auto pad_prompts=inspect_prompts(true,{"B","X","Y","X","A"});
+    for(size_t i=0;i<keyboard_prompts.size();++i)assert(keyboard_prompts[i].x==pad_prompts[i].x);
+    prompt_test.f.session.set_language(Language::Russian);
+    inspect_prompts(false,{"Esc","X","Y","X","Enter"});
+    prompt_test.f.focus=0;prompt_test.f.normalize();
+    inspect_prompts(false,{"Esc","X","Y","X","Enter"}); // Bind
+    assert(prompt_test.f.begin_capture(Clock::now()));
+    inspect_prompts(false,{"Esc"}); // Cancel
+    inspect_prompts(true,{"B"});
+    control_draws.clear();control_texts.clear();
+    // Disk inventory through the production scanner and real pause render path.
+    auto invroot=langdir/"inventory-fixture";fs::create_directories(invroot/"packages/.disabled/alpha");
+    fs::create_directories(invroot/"packages/alpha/plugins");fs::create_directories(invroot/"plugins");
+    fs::create_directories(invroot/"mods");fs::create_directories(invroot/"scripts");
+    auto write_text=[](const fs::path& path,const std::string& data){std::ofstream w(path,std::ios::binary);w.write(data.data(),static_cast<std::streamsize>(data.size()));assert(w.good());};
+    auto manifest=[](std::string id,std::string version){return J{{"schema","vise.mod.v1"},{"id",id},{"name",id},{"version",version}};};
+    auto inv_alpha=manifest("alpha","2.7-beta");inv_alpha["plugins"]={"plugins/shadow.asi"};
+    write_text(invroot/"packages/alpha/vise.mod.json",inv_alpha.dump());
+    write_text(invroot/"packages/.disabled/alpha/vise.mod.json",manifest("alpha","0.1").dump());
+    // Minimal PE64 with true standard version resource, not a byte-string guess.
+    pe::Bytes pefile(1024);
+    auto put16=[&](size_t o,uint16_t v){pefile[o]=uint8_t(v);pefile[o+1]=uint8_t(v>>8);};
+    auto put32=[&](size_t o,uint32_t v){put16(o,uint16_t(v));put16(o+2,uint16_t(v>>16));};
+    put16(0,0x5a4d);put32(60,0x80);put32(0x80,0x4550);
+    put16(0x86,1);put16(0x94,240);put16(0x96,0x2002);put16(0x98,0x20b);
+    put32(0x98+108,16);put32(0x98+128,0x1000);put32(0x98+132,0x100);
+    put32(0x188+12,0x1000);put32(0x188+16,0x200);put32(0x188+20,0x200);
+    put16(0x20e,1);put32(0x210,16);put32(0x214,0x80000020);
+    put16(0x22e,1);put32(0x230,1);put32(0x234,0x80000040);
+    put16(0x24e,1);put32(0x250,1033);put32(0x254,0x60);
+    put32(0x260,0x1080);put32(0x264,92);
+    put16(0x280,92);put16(0x282,52);constexpr char vk[]="VS_VERSION_INFO";
+    for(size_t i=0;i<sizeof(vk);++i)put16(0x286+2*i,uint16_t(vk[i]));
+    put32(0x2a8,0xfeef04bd);put32(0x2ac,0x10000);put32(0x2b0,0x00030004);put32(0x2b4,0x00050006);
+    const auto binary=[&]{return std::string(reinterpret_cast<const char*>(pefile.data()),pefile.size());};
+    auto plugin=invroot/"plugins/versioned.asi";write_text(plugin,binary());
+    assert(pe::version(plugin)=="3.4.5.6");
+    write_text(invroot/"plugins/shadow.asi",binary());write_text(invroot/"packages/alpha/plugins/shadow.asi",binary());
+    write_text(invroot/"mods/versioned.asi",binary()); // same basename already in plugins
+    put32(0x2b0,0);put32(0x2b4,0);put32(0x2b8,0x00070008);put32(0x2bc,9);
+    auto dll=invroot/"mods/product.dll";write_text(dll,binary());assert(pe::version(dll)=="7.8.0.9");
+    put32(0x254,0xffffffff);write_text(invroot/"plugins/bad.asi",binary());
+    assert(pe::version(invroot/"plugins/bad.asi").empty());
+    write_text(invroot/"scripts/not-version-9.9.luau","-- version 9.9; not authoritative");
+    assert(inventory_version("   ").empty()&&inventory_version("a\n1").empty()&&inventory_version("v\xe2\x80\xae""2").empty());
+    if(argc>1){ // genuine LLVM/Win64 compiled VERSIONINFO fixture, supplied by build check
+        assert(pe::version(fs::path(argv[1]))=="11.22.33.44");
+    }
+    auto scanned=inventory(invroot/"packages",invroot);
+    assert(scanned.available&&!scanned.partial&&scanned.entries.size()==5);
+    auto has=[&](std::string_view name,std::string_view version){
+        return std::count_if(scanned.entries.begin(),scanned.entries.end(),[&](const auto& e){return e.name==name&&e.version==version&&!e.disabled;})==1;
+    };
+    assert(has("alpha","2.7-beta")&&has("versioned.asi","3.4.5.6")&&has("product.dll","7.8.0.9")&&has("bad.asi","")&&has("not-version-9.9.luau",""));
+    Adapter inv;inv.started=true;inv.active=true;inv.f.inventory_cache=scanned;inv.f.tab=1;inv.f.normalize();
+    drawn_text.clear();capture_text=true;Adapter::render(&inv,&d);capture_text=false;
+    for(auto expected:{"v 2.7-beta","v 3.4.5.6","v 7.8.0.9","Unknown"})assert(std::find(drawn_text.begin(),drawn_text.end(),expected)!=drawn_text.end());
+    inv.f.session.set_language(Language::Russian);drawn_text.clear();capture_text=true;Adapter::render(&inv,&d);capture_text=false;
+    assert(std::find(drawn_text.begin(),drawn_text.end(),"Неизвестна")!=drawn_text.end());
+    std::filesystem::remove_all(invroot);
     vise_pause_command_v1 cmd{};cmd.kind=VISE_PAUSE_CMD_ACCEPT;
     assert(Adapter::command(&a,handle,&cmd)==1&&a.active);
     a.opened=Clock::now()-std::chrono::seconds(1);
@@ -466,6 +559,48 @@ int main(){
     auto late_ack=late_cmd[0].data;late_ack["ok"]=true;late_ack["applied_on_startup"]=true; // unsupported claim ignored
     auto late_raw=late_ack.dump();Adapter::event(&late_boot,view(State),view(late_raw));
     assert(late_boot.f.session.restart_notice_pending());
+    // Session-only requests travel through actual approval/Set/ACK paths but never survive a process.
+    J probe={{"mod_id","probe"},{"title","Probe"},{"version","1"},{"settings",J::array({
+        J{{"id","enabled"},{"label","Enabled"},{"kind","bool"},{"value",false},{"default",false},{"session_only",true}}
+    })}};
+    auto probe_malformed=probe;probe_malformed["settings"][0]["session_only"]="true";assert(!decode_mod(probe_malformed));
+    probe_malformed=probe;probe_malformed["settings"][0]["requires_restart"]=true;assert(!decode_mod(probe_malformed));
+    probe_malformed=probe;probe_malformed["settings"][0]["startup_recovery"]=true;assert(!decode_mod(probe_malformed));
+    auto ef=langdir/"pending-probe.json";
+    Adapter transient;transient.started=true;transient.load_journal(ef);
+    transient.f.session.receive(Reg,probe.dump());transient.f.tab=2;transient.f.normalize();
+    auto& pm=transient.f.session.registered().at("probe");
+    transient.f.stage(pm,pm.settings[0],true);
+    assert(transient.approve_persisted()==1&&!std::filesystem::exists(ef));
+    Adapter killed;killed.load_journal(ef);killed.f.session.receive(Reg,probe.dump());
+    killed.recover_intents(Clock::now());assert(killed.f.approved.empty()&&killed.f.session.take_commands().empty());
+    assert(transient.f.flush_approved()==1);
+    auto pc=transient.f.session.take_commands();assert(pc.size()==1&&pc[0].data["session_only"]==true);
+    assert(!pc[0].data.contains("startup_recovery"));
+    auto pa=pc[0].data;pa["ok"]=true;auto raw_pa=pa.dump();Adapter::event(&transient,view(State),view(raw_pa));
+    assert(!transient.f.session.restart_notice_pending()&&!std::filesystem::exists(ef));
+    assert(transient.approve_persisted(false)==1);
+    assert(transient.f.flush_approved()==1);
+    auto reset_probe=transient.f.session.take_commands();assert(reset_probe.size()==1&&reset_probe[0].data["session_only"]==true&&reset_probe[0].data["value"]==false);
+    assert(!std::filesystem::exists(ef));
+    // Legacy persisted probe + ordinary row: only registered durable row recovers.
+    auto mixed=probe;mixed["settings"].push_back(J{{"id","durable"},{"label","Durable"},{"kind","bool"},{"value",false},{"default",false}});
+    auto old=mixed;old["settings"][0].erase("session_only");
+    Adapter oldhost;oldhost.load_journal(ef);oldhost.f.session.receive(Reg,old.dump());oldhost.f.tab=2;oldhost.f.normalize();
+    auto& om=oldhost.f.session.registered().at("probe");
+    for(auto& sr:om.settings)oldhost.f.stage(om,sr,true);
+    assert(oldhost.approve_persisted()==2&&load_pending(ef)->size()==2);
+    Adapter newhost;newhost.load_journal(ef);newhost.f.session.receive(Reg,mixed.dump());newhost.recover_intents(Clock::now());
+    assert(newhost.f.approved.size()==1&&newhost.f.flush_approved()==1);
+    auto dc=newhost.f.session.take_commands();assert(dc.size()==1&&dc[0].data["id"]=="durable"&&!dc[0].data.contains("session_only"));
+    newhost.flush_retired(Clock::now());assert(load_pending(ef)->size()==1);
+    // Mixed transaction with failed journal save must keep both drafts.
+    Adapter mixedfail;mixedfail.load_journal(langdir/"language.txt"/"pending.json");
+    mixedfail.f.session.receive(Reg,mixed.dump());mixedfail.f.tab=2;mixedfail.f.normalize();
+    auto& mm=mixedfail.f.session.registered().at("probe");for(auto& sr:mm.settings)mixedfail.f.stage(mm,sr,true);
+    assert(mixedfail.approve_persisted()==0&&mixedfail.f.dirty()&&mixedfail.f.approved.empty());
+    mixedfail.load_journal(langdir/"pending-mixed.json");
+    assert(mixedfail.approve_persisted()==2&&load_pending(langdir/"pending-mixed.json")->size()==1);
     std::filesystem::remove_all(langdir);
     std::cout<<"12 pages, typed edits/ACK, localized inventory, scoped reset, tab scrolling, short Back tap, X tap vs hold, A interaction, easing and fades, Cyrillic aliases, uniform antialiased tab, native local UI assets lifecycle, explicit Apply, immediate scoped resets, draft-aware hints, pause label replacement/rollback, immediate real-file language persistence/restart/failure/retry, late adapter handshake, free keybind negotiation/capture/cancel/clear/validation, discard, background worker, confirmed restart-notice, localized modal/drain, durable interrupted Apply recovery, journal error and schema/external-change guards, immediate first-Apply notice and single-start activated recovery, and pause ownership checks passed\n";
 }

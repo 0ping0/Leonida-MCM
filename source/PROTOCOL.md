@@ -16,9 +16,9 @@ Register on initialization **and every discover**. Send unregister on unload; st
 
 A setting has id, label, kind, current value, explicit default, optional help and section (defaults to General).
 
-### Optional localization (MCM 0.1.1, still v1 transport)
+### Optional localization (v1 transport)
 
-The registration may add title_ru at module level and label_ru, help_ru, section_ru on each setting row. List rows may add options_ru with the exact same length/order as options. The original fields are the English/fallback schema; do not change IDs, ordering, values or setting semantics when translating. Missing/invalid translations fall back individually to the original field; invalid/mismatched options_ru falls back to the entire original list. Sections are grouped by canonical section, then translated. Old clients and adapters remain compatible, and no language is transmitted to adapter code. On rejection optional reason_ru can be added to mcm.v1.state; otherwise Russian UI shows a generic localized reason while the original adapter diagnostic is logged. Keep translated fields under the same byte limits and the full event under the host's data/size cap. MCM's internal language list is not an adapter row and cannot emit mcm.v1.set.
+The registration may add title_ru at module level and label_ru, help_ru, section_ru on each setting row. List rows may add options_ru with the exact same length/order as options. The original fields are the English/fallback schema. One language is sufficient: put the supplied language into the required plain-string base fields (title, label, and options for lists), not only into _ru fields. Missing mandatory base fields reject the registration; MCM does not auto-translate. The protocol expects plain strings, not nested localization objects. Do not change IDs, ordering, values or setting semantics when translating. Missing/invalid translations fall back individually to the original field; invalid/mismatched options_ru falls back to the entire original list. Sections are grouped by canonical section, then translated. Old clients and adapters remain compatible, and no language is transmitted to adapter code. On rejection optional reason_ru can be added to mcm.v1.state; otherwise Russian UI shows a generic localized reason while the original adapter diagnostic is logged. Keep translated fields under the same byte limits and the full event under the host's data/size cap. MCM's internal language list is not an adapter row and cannot emit mcm.v1.set.
 
 - kind="bool" requires true/false.
 - kind="int" requires signed integer min,max,step and integer value,default within the range and on the grid (the max endpoint is permitted). Range ±1e9.
@@ -66,6 +66,21 @@ with the keybind schema and request_keybind=false. Existing discovery remains
 supported; this targeted reply solves registration after the first discovery.
 The host deduplicates pending replies by mod ID; no new epoch, unrelated
 adapter settings, or retries are affected. Older hosts ignore the extra field.
+
+## Optional session-only setting (additive v1; MCM 0.1.1)
+
+Declare `"session_only": true` on a temporary assignment that must never
+be recovered after exit; absent or false preserves existing durable behavior.
+It is incompatible with `requires_restart` or `startup_recovery`. MCM still
+requires explicit Apply, delivers the ordinary SET after pause and expects
+the usual matching STATE acknowledgement. Session-only SET payloads carry
+`"session_only": true`; consumers should reject missing markers and any
+startup-recovery request, to fail closed on pre-0.1.1 hosts. The mod must not
+persist such settings itself. No durable intent is written or recovered,
+including legacy journal entries matching a now-session-only registered row.
+Mixed Apply is atomic with respect to the ordinary durable journal: if
+persistence fails, both kinds of drafts remain unapplied. This is not a
+general-purpose action event or a guarantee of restoration after game freeze.
 
 ## Optional restart-required setting (additive v1)
 

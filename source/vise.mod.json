@@ -1,1 +1,1 @@
-{"schema":"vise.mod.v1","id":"mcm","name":"Leonida MCM","version":"0.1.0","plugins":["plugins/MCM.asi"],"load_order":-100}
+{"schema":"vise.mod.v1","id":"mcm","name":"Leonida MCM","version":"0.1.1","plugins":["plugins/MCM.asi"],"load_order":-100}

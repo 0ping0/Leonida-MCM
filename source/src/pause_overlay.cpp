@@ -489,6 +489,21 @@ struct Renderer {
         rect(x+1.5f,y+1.5f,size-3,size-3,tint,tint,tint,1,rad-1);
         txt(x+size/2,y+size*.17f,label,label.size()>1?size*.48f:size*.60f,.05f,.04f,.07f,VISE_TEXT_ALIGN_CENTER,VISE_TEXT_WEIGHT_BOLD);
     }
+    // Footer only: keyboard legends use the same circular footprint as
+    // controller face buttons, but retain their real keyboard labels.
+    // The upper Q/E bumpers and modal key treatment are independent.
+    void footer_keyboard_key(float x,float y,std::string_view label,float size,bool enabled){
+        const float tint=enabled?1.f:.46f;
+        rect(x,y,size,size,.05f,.04f,.07f,1,size*.5f);
+        rect(x+1.5f,y+1.5f,size-3,size-3,tint,tint,tint,1,size*.5f-1);
+        float text_size=label.size()==1?size*.60f:label.size()==3?size*.42f:size*.29f;
+        // Full Esc/Enter labels, no truncation. Measure the active font and
+        // fit long labels inside the circle, leaving room for its edge.
+        const float measured=width(label,text_size,VISE_TEXT_WEIGHT_BOLD);
+        if(measured>size*.76f)text_size*=size*.76f/measured;
+        const float ty=label.size()==1?size*.17f:(size-text_size)*.5f;
+        txt(x+size/2,y+ty,label,text_size,.05f,.04f,.07f,VISE_TEXT_ALIGN_CENTER,VISE_TEXT_WEIGHT_BOLD);
+    }
     void bumper(float x,float y,std::string_view label,std::string_view game,bool pad){
         constexpr float w=33.f,h=20.f;
         if(pad&&av&&av->icon(game,x*sx,y*sy,w*sx,h*sy,1))return;
@@ -685,7 +700,7 @@ struct Renderer {
             }else rect(list_x,y+h-1,list_w,1,1,1,1,.19f);
             float r=selected?.13f:.94f,g=selected?.10f:.92f,b=selected?.15f:.96f;
             for(size_t j=0;j<names[i].size();++j)txt(list_x+17,cy-float(names[i].size())*16+float(j)*32,names[i][j],25,r,g,b);
-            if(f.tab==1){auto& item=f.inventory_cache.entries[i];txt(list_right-33,cy-16,item.version.empty()?tr(l,"Unknown","Неизвестна"):std::string("v ")+item.version,25,r,g,b,VISE_TEXT_ALIGN_RIGHT);continue;}
+            if(f.tab==1){auto& item=f.inventory_cache.entries[i];txt(list_right-33,cy-16,item.version.empty()?std::string(tr(l,"Unknown","Неизвестна")):fit(std::string("v ")+item.version,25,210),25,r,g,b,VISE_TEXT_ALIGN_RIGHT);continue;}
             const Setting* s=m?&m->settings[i]:nullptr;const J* value=s?&f.current(*m,*s):nullptr;
             bool dirty=s?f.changed(*m,*s):f.language_dirty;
             std::string v=s?value_text(*s,*value,l):(l==Language::Russian?"Русский":"English");if(dirty)v+=" *";
@@ -761,9 +776,11 @@ struct Renderer {
         }
         float right=1870;float fy=1005;
         auto prompt=[&](std::string_view k,std::string_view icon,std::string_view label,bool enabled,bool hold=false,float progress=0.f){
-            float keysize=f.pad_last?34:49, labelsize=26;
+            constexpr float keysize=34, labelsize=26;
             auto title=caps(label);float tw=width(title,labelsize,VISE_TEXT_WEIGHT_BOLD,true,true);
-            right-=keysize;key(right,fy,k,icon,keysize,f.pad_last,enabled);
+            right-=keysize;
+            if(f.pad_last)key(right,fy,k,icon,keysize,true,enabled);
+            else footer_keyboard_key(right,fy,k,keysize,enabled);
             if(hold)ring(right+keysize/2,fy+keysize/2,keysize*.61f,progress,enabled);
             right-=14+tw;float light=enabled?1.f:.45f;
             // Black outline behind the condensed footer text, like the stock captions.
@@ -871,10 +888,10 @@ struct Adapter {
             if(!had_notice&&a.f.session.restart_notice_pending()){
                 a.f.approval_restart_prompt=a.f.approval_needs_gameplay=false;
                 a.restart_prompt.reset(Clock::now());
-                a.log("[Leonida MCM 0.1.0] Restart notice queued after confirmed setting change");
+                a.log("[Leonida MCM 0.1.1] Restart notice queued after confirmed setting change");
             }
             if(request){auto* b=a.f.session.state_for(mod,id);if(b&&b->pending!=request){
-                a.log("[Leonida MCM 0.1.0] Setting acknowledged: "+mod+"."+id+(b->rejected?" rejected":" accepted"),
+                a.log("[Leonida MCM 0.1.1] Setting acknowledged: "+mod+"."+id+(b->rejected?" rejected":" accepted"),
                     b->rejected?VISE_LOG_WARN:VISE_LOG_INFO);
                 PendingKey key{mod,id};
                 if(!b->queued&&!a.f.approved.contains(key))a.retire_intent(key);
@@ -884,9 +901,9 @@ struct Adapter {
     // Called only during native Pause selection. No game title calls, no hooks.
     static int32_t VISE_CALL select(void*u,vise_handle_t id)noexcept{
         auto&a=*static_cast<Adapter*>(u);try{std::scoped_lock l(a.mu);
-            if(!a.started||a.refreshing_pause||!a.draw_ready||Clock::now()-a.last_draw>std::chrono::seconds(2)){a.log("[Leonida MCM 0.1.0] Renderer unavailable; entry left inactive",VISE_LOG_WARN);return 1;}
-            if(a.h->set_pause_page_active(a.h->ctx,id,1)!=VISE_OK){a.log("[Leonida MCM 0.1.0] Pause focus refused",VISE_LOG_WARN);return 1;}
-            a.active=true;a.first_draw=true;a.visual_reported=false;a.opened=Clock::now();a.restart_prompt.reset(a.opened);a.f.tab=a.f.focus=0;a.arm=false;a.back.reset();a.xgesture.reset();a.motion.reset();a.repeat_due={};a.held={};a.y_start={};a.last_accept={};a.y_fired=false;a.f.x_progress=a.f.y_progress=0;a.f.capture={};a.samples=0;a.log("[Leonida MCM 0.1.0] OPEN in native pause callback");
+            if(!a.started||a.refreshing_pause||!a.draw_ready||Clock::now()-a.last_draw>std::chrono::seconds(2)){a.log("[Leonida MCM 0.1.1] Renderer unavailable; entry left inactive",VISE_LOG_WARN);return 1;}
+            if(a.h->set_pause_page_active(a.h->ctx,id,1)!=VISE_OK){a.log("[Leonida MCM 0.1.1] Pause focus refused",VISE_LOG_WARN);return 1;}
+            a.active=true;a.first_draw=true;a.visual_reported=false;a.opened=Clock::now();a.restart_prompt.reset(a.opened);a.f.tab=a.f.focus=0;a.arm=false;a.back.reset();a.xgesture.reset();a.motion.reset();a.repeat_due={};a.held={};a.y_start={};a.last_accept={};a.y_fired=false;a.f.x_progress=a.f.y_progress=0;a.f.capture={};a.samples=0;a.log("[Leonida MCM 0.1.1] OPEN in native pause callback");
         }catch(...){}return 1;
     }
     void dismiss_notice(){f.session.dismiss_restart_notice();f.approval_restart_prompt=f.approval_needs_gameplay=false;}
@@ -895,7 +912,7 @@ struct Adapter {
         f.discard();active=false;arm=false;restart_prompt.reset();back.reset();xgesture.reset();f.x_progress=f.y_progress=0;
         auto rc=restore?h->return_to_pause_entry(h->ctx,id):h->set_pause_page_active(h->ctx,id,0);
         if(rc!=VISE_OK)h->set_pause_page_active(h->ctx,id,0);
-        log("[Leonida MCM 0.1.0] CLOSE; return status "+std::to_string(rc));
+        log("[Leonida MCM 0.1.1] CLOSE; return status "+std::to_string(rc));
     }
     static int32_t VISE_CALL command(void*u,vise_handle_t id,const vise_pause_command_v1*c)noexcept{
         auto&a=*static_cast<Adapter*>(u);try{std::scoped_lock l(a.mu);if(!a.active||!c)return 0;
@@ -906,7 +923,7 @@ struct Adapter {
             if(a.restart_prompt.owns(a.f.session.restart_notice_pending())){
                 if(a.restart_prompt.command(a.f.session.restart_notice_pending(),c->kind==VISE_PAUSE_CMD_ACCEPT,now)){
                     a.dismiss_notice();a.last_accept=now;
-                    a.log("[Leonida MCM 0.1.0] Restart notice acknowledged");
+                    a.log("[Leonida MCM 0.1.1] Restart notice acknowledged");
                 }
                 return 1;
             }
@@ -936,7 +953,7 @@ struct Adapter {
             }
 #endif
             if(a.back.ready(now)){a.close(id,true);return 1;}
-            if(a.samples++<8)a.log("[Leonida MCM 0.1.0] Pause command observed: "+std::to_string(c->event_rva));
+            if(a.samples++<8)a.log("[Leonida MCM 0.1.1] Pause command observed: "+std::to_string(c->event_rva));
             return 1;
         }catch(...){return 0;}
     }
@@ -971,15 +988,19 @@ struct Adapter {
             // Keep the intended language as an uncommitted preview, rather
             // than discarding it or claiming that it has persisted.
             f.session.set_language(next);f.language_dirty=next!=f.saved_language;f.language_save_error=true;
-            log("[Leonida MCM 0.1.0] Language save failed: "+detail,VISE_LOG_WARN);return false;
+            log("[Leonida MCM 0.1.1] Language save failed: "+detail,VISE_LOG_WARN);return false;
         }
         f.saved_language=next;f.session.set_language(next);f.language_dirty=false;f.language_save_error=false;
         if(next!=pause_language)label_refresh_requested=next;else label_refresh_requested.reset();
-        log("[Leonida MCM 0.1.0] Language saved and verified: "+std::string(next==Language::Russian?"ru":"en"));return true;
+        log("[Leonida MCM 0.1.1] Language saved and verified: "+std::string(next==Language::Russian?"ru":"en"));return true;
     }
     bool persist_journal(const PendingMap& candidate){
-        if(journal_invalid||!save_pending(journal_file,candidate)){
-            log("[Leonida MCM 0.1.0] Pending settings journal write failed",VISE_LOG_WARN);return false;
+        auto begin=Clock::now();
+        const bool ok=!journal_invalid&&save_pending(journal_file,candidate);
+        auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-begin).count();
+        if(elapsed>=5000)log("[Leonida MCM 0.1.1] Pending journal I/O slow: "+std::to_string(elapsed)+" us, rows="+std::to_string(candidate.size()),VISE_LOG_WARN);
+        if(!ok){
+            log("[Leonida MCM 0.1.1] Pending settings journal write failed",VISE_LOG_WARN);return false;
         }
         journal=candidate;return true;
     }
@@ -989,7 +1010,7 @@ struct Adapter {
             journal=std::move(*rows);
             for(auto& [key,value]:journal)recovering.insert(key);
             recovery_deadline=Clock::now()+std::chrono::seconds(60);
-            if(!recovering.empty())log("[Leonida MCM 0.1.0] Interrupted approved changes found: "+std::to_string(recovering.size()));
+            if(!recovering.empty())log("[Leonida MCM 0.1.1] Interrupted approved changes found: "+std::to_string(recovering.size()));
         }else journal_invalid=true;
     }
     // Save explicit intents before dismissing drafts, even with no game tick.
@@ -1010,12 +1031,21 @@ struct Adapter {
             if(it!=f.session.registered().end())for(size_t i=0;i<it->second.settings.size();++i)
                 if(*reset||i==f.focus)touched.insert({selected,it->second.settings[i].id});
         }
+        bool journal_needed=false;
         for(const auto& key:touched){
             auto mi=f.session.registered().find(key.first);
             if(mi==f.session.registered().end())continue;
             auto& mod=mi->second;
             auto si=std::find_if(mod.settings.begin(),mod.settings.end(),[&](const auto& x){return x.id==key.second;});
             if(si==mod.settings.end())continue;
+            if(si->session_only){
+                // Never journal an ephemeral assignment; remove legacy rows
+                // for this key, if any, before finishing this approval.
+                journal_needed|=journal.contains(key);
+                candidate.erase(key);
+                continue;
+            }
+            journal_needed=true;
             auto it=f.approved.find(key);
             if(it==f.approved.end()){
                 // Approved value reverted to actual state. If there is a still
@@ -1031,12 +1061,12 @@ struct Adapter {
                 before=saved->second.before;
             candidate.insert_or_assign(key,PendingValue{mod.version,std::move(schema),before,it->second.value,wall_seconds()});
         }
-        if(!touched.empty()&&!persist_journal(candidate)){
+        if(journal_needed&&!persist_journal(candidate)){
             f.drafts=std::move(old_drafts);f.approved=std::move(old_approved);
             f.session.set_language(old_language);f.language_dirty=old_language_dirty;f.language_save_error=old_language_error;f.approved_language=old_approved_language;
             f.approval_save_error=true;return 0;
         }
-        if(!touched.empty())retiring.clear();
+        if(journal_needed)retiring.clear();
         bool notice=false,requires_gameplay=false;
         for(auto& key:touched){
             recovering.erase(key);
@@ -1055,10 +1085,10 @@ struct Adapter {
         if(notice){
             f.approval_restart_prompt=true;f.approval_needs_gameplay=requires_gameplay;
             f.session.queue_restart_notice();restart_prompt.reset(Clock::now());
-            log("[Leonida MCM 0.1.0] Restart notice shown on approved durable change");
+            log("[Leonida MCM 0.1.1] Restart notice shown on approved durable change");
         }
         f.approval_save_error=false;commit_language();
-        if(!touched.empty())log("[Leonida MCM 0.1.0] Pending preferences saved and verified: "+std::to_string(journal.size()));
+        if(journal_needed)log("[Leonida MCM 0.1.1] Pending preferences saved and verified: "+std::to_string(journal.size()));
         return n;
     }
     void retire_intent(const PendingKey& key){
@@ -1081,24 +1111,30 @@ struct Adapter {
             if(it==journal.end()){completed.push_back(key);continue;}
             auto& value=it->second;
             auto mi=f.session.registered().find(key.first);
-            if(mi!=f.session.registered().end()&&mi->second.version==value.version){
+            if(mi!=f.session.registered().end()){
                 auto& mod=mi->second;
                 auto si=std::find_if(mod.settings.begin(),mod.settings.end(),[&](auto& x){return x.id==key.second;});
-                if(si!=mod.settings.end()&&pending_schema(*si)==value.schema&&value_ok(*si,value.before)&&value_ok(*si,value.value)){
+                // A legacy journal may hold an old ephemeral row. Never replay
+                // it, regardless of version or prior unflagged journal schema.
+                if(si!=mod.settings.end()&&si->session_only){
+                    log("[Leonida MCM 0.1.1] Session-only intent discarded on startup: "+key.first+"."+key.second);
+                    completed.push_back(key);continue;
+                }
+                if(mod.version==value.version&&si!=mod.settings.end()&&pending_schema(*si)==value.schema&&value_ok(*si,value.before)&&value_ok(*si,value.value)){
                     if(equal(*si,si->value,value.value)){
                         completed.push_back(key);continue;
                     }
                     if(equal(*si,si->value,value.before)){
                         f.approved.insert_or_assign(key,Front::Draft{mod.generation,value.value,si->startup_recovery,false});
-                        log("[Leonida MCM 0.1.0] Recovering interrupted approved change: "+key.first+"."+key.second);
+                        log("[Leonida MCM 0.1.1] Recovering interrupted approved change: "+key.first+"."+key.second);
                         // Once queued, ordinary matching ACK or failure retires it.
                         continue;
                     }
-                    log("[Leonida MCM 0.1.0] Pending change ignored: current value changed externally: "+key.first+"."+key.second,VISE_LOG_WARN);
+                    log("[Leonida MCM 0.1.1] Pending change ignored: current value changed externally: "+key.first+"."+key.second,VISE_LOG_WARN);
                     completed.push_back(key);continue;
                 }
             }
-            if(now>=recovery_deadline){log("[Leonida MCM 0.1.0] Pending change skipped: matching adapter not available: "+key.first+"."+key.second,VISE_LOG_WARN);completed.push_back(key);}
+            if(now>=recovery_deadline){log("[Leonida MCM 0.1.1] Pending change skipped: matching adapter not available: "+key.first+"."+key.second,VISE_LOG_WARN);completed.push_back(key);}
         }
         for(const auto& key:completed)retire_intent(key);
         // Any queued recovery is processed once; no retries on rejection.
@@ -1106,8 +1142,8 @@ struct Adapter {
     }
     void sample_x(bool down,Time t){
         auto act=xgesture.sample(down,t,f.focus_tag());
-        if(act==XAction::ApplyTap&&f.dirty()){auto n=approve_persisted();log("[Leonida MCM 0.1.0] Apply approved: "+std::to_string(n));}
-        else if(act==XAction::ResetHold&&f.can_reset(false)){auto n=approve_persisted(false);log("[Leonida MCM 0.1.0] Reset row approved: "+std::to_string(n));}
+        if(act==XAction::ApplyTap&&f.dirty()){auto n=approve_persisted();log("[Leonida MCM 0.1.1] Apply approved: "+std::to_string(n));}
+        else if(act==XAction::ResetHold&&f.can_reset(false)){auto n=approve_persisted(false);log("[Leonida MCM 0.1.1] Reset row approved: "+std::to_string(n));}
         f.x_progress=xgesture.progress(t);
     }
     void input(){
@@ -1124,7 +1160,7 @@ struct Adapter {
             for(int key:keys)if(pressed(key))neutral=false;
             if(restart_prompt.sample(f.session.restart_notice_pending(),neutral,accept||cancel,time)){
                 dismiss_notice();last_accept=time;
-                log("[Leonida MCM 0.1.0] Restart notice acknowledged");
+                log("[Leonida MCM 0.1.1] Restart notice acknowledged");
             }
             arm=false;back.reset();xgesture.reset();y_start={};y_fired=false;f.x_progress=f.y_progress=0;
             return;
@@ -1141,7 +1177,7 @@ struct Adapter {
         // Only release active ownership here; do not call the game-widget focus restore from render.
         // On VISE 1.2.0 the inactive/no-restore path only updates locked bookkeeping,
         // and the selected stock Pause row was never changed by our overlay.
-        if(back.ready(time)){log("[Leonida MCM 0.1.0] Back tap released; router quiet");close(pause,false);return;}
+        if(back.ready(time)){log("[Leonida MCM 0.1.1] Back tap released; router quiet");close(pause,false);return;}
         if(back.pressed){xgesture.reset();f.x_progress=f.y_progress=0;return;}
         std::array<bool,8> now{};for(size_t i=0;i<8;i++)now[i]=(GetAsyncKeyState(keys[i])&0x8000)!=0||(pad&buttons[i])!=0;
         if(!arm){held=now;if(std::none_of(now.begin(),now.end(),[](bool v){return v;}))arm=true;return;}
@@ -1156,7 +1192,7 @@ struct Adapter {
             if(y_tab!=f.tab)y_fired=true;
             if(!y_fired&&f.can_reset(true)){
                 f.y_progress=hold_progress(y_start,time);
-                if(f.y_progress>=1.f){auto n=approve_persisted(true);log("[Leonida MCM 0.1.0] Reset tab approved: "+std::to_string(n));y_fired=true;}
+                if(f.y_progress>=1.f){auto n=approve_persisted(true);log("[Leonida MCM 0.1.1] Reset tab approved: "+std::to_string(n));y_fired=true;}
             }else if(!y_fired)f.y_progress=0.f;
         }else{y_start={};y_fired=false;f.y_progress=0.f;}
         held=now;
@@ -1167,10 +1203,10 @@ struct Adapter {
             if(!d||d->size<offsetof(vise_draw_api_v1,measure_text)+sizeof(d->measure_text)||!d->draw_rect||!d->draw_text||!(d->viewport_width>0&&d->viewport_height>0))return;
             a.draw_ready=true;a.last_draw=Clock::now();a.assets.prepare_tabs(*d);a.assets.prepare_local(*d);
             if(!a.active){auto scale=std::min(d->viewport_width/1920.f,d->viewport_height/1080.f);for(float px:{26.f,31.f,32.f,44.f})a.assets.font(px*scale,1);if(a.assets.local_fonts[0])for(float px:{21.f,23.f,24.f,25.f,28.f})a.assets.font(px*scale,0);if(a.assets.local_fonts[2])a.assets.font(26.f*scale,2);return;}
-            if(a.first_draw){a.first_draw=false;a.log("[Leonida MCM 0.1.0] FIRST OWN SCREEN FRAME; mods="+std::to_string(a.f.pages().size()));}
+            if(a.first_draw){a.first_draw=false;a.log("[Leonida MCM 0.1.1] FIRST OWN SCREEN FRAME; mods="+std::to_string(a.f.pages().size()));}
             a.input();if(a.active){
                 Renderer(*d,&a.assets,&a.motion).draw(a.f);
-                if(!a.visual_reported){a.visual_reported=true;a.log("[Leonida MCM 0.1.0] visuals: backdrop="+std::to_string(a.assets.backdrop_used)+" game-atlas="+std::to_string(a.assets.atlas!=nullptr)+" tab-canvas="+std::to_string(a.assets.tab_ids[0]!=0&&a.assets.tab_ids[1]!=0)+" local-fonts="+std::to_string(std::count(a.assets.local_fonts.begin(),a.assets.local_fonts.end(),true))+" local-art="+std::to_string(std::count_if(a.assets.local_art.begin(),a.assets.local_art.end(),[](auto& v){return v.id!=0;}))+" font-handles="+std::to_string(std::count_if(a.assets.fonts.begin(),a.assets.fonts.end(),[](auto& v){return v.second!=0;})));}
+                if(!a.visual_reported){a.visual_reported=true;a.log("[Leonida MCM 0.1.1] visuals: backdrop="+std::to_string(a.assets.backdrop_used)+" game-atlas="+std::to_string(a.assets.atlas!=nullptr)+" tab-canvas="+std::to_string(a.assets.tab_ids[0]!=0&&a.assets.tab_ids[1]!=0)+" local-fonts="+std::to_string(std::count(a.assets.local_fonts.begin(),a.assets.local_fonts.end(),true))+" local-art="+std::to_string(std::count_if(a.assets.local_art.begin(),a.assets.local_art.end(),[](auto& v){return v.id!=0;}))+" font-handles="+std::to_string(std::count_if(a.assets.fonts.begin(),a.assets.fonts.end(),[](auto& v){return v.second!=0;})));}
             }
         }catch(...){}
     }
@@ -1196,7 +1232,7 @@ struct Adapter {
             if(!active){
                 assets.tick(n);
                 recover_intents(n);
-                auto nchanges=f.flush_approved();if(nchanges)log("[Leonida MCM 0.1.0] Approved changes queued: "+std::to_string(nchanges));
+                auto nchanges=f.flush_approved();if(nchanges)log("[Leonida MCM 0.1.1] Approved changes queued: "+std::to_string(nchanges));
                 if(f.approved_language)commit_language();
                 if(label_refresh_requested&&pause.id&&!refreshing_pause){
                     if(*label_refresh_requested!=pause_language){refresh=*label_refresh_requested;refreshing_pause=true;}
@@ -1214,8 +1250,8 @@ struct Adapter {
             for(const auto& key:rejected)retire_intent(key);
             flush_retired(n);
         }
-        for(auto& c:cmds){auto p=c.data.dump();auto rc=h->emit_event(h->ctx,view(c.topic),view(p),VISE_EVENT_EMIT_DEFERRED|VISE_EVENT_EMIT_EXCLUDE_SELF);if(c.topic==Capabilities)log("[Leonida MCM 0.1.0] Keybind capability response: "+c.mod+" status="+std::to_string(rc));
-            if(rc!=VISE_OK){std::scoped_lock l(mu);f.session.delivery_failed(c);if(c.topic==Set){if(!f.approved.contains({c.mod,c.id}))retire_intent({c.mod,c.id});log("[Leonida MCM 0.1.0] Setting delivery failed: "+c.mod+"."+c.id+" status="+std::to_string(rc),VISE_LOG_WARN);}}}
+        for(auto& c:cmds){auto p=c.data.dump();auto rc=h->emit_event(h->ctx,view(c.topic),view(p),VISE_EVENT_EMIT_DEFERRED|VISE_EVENT_EMIT_EXCLUDE_SELF);if(c.topic==Capabilities)log("[Leonida MCM 0.1.1] Keybind capability response: "+c.mod+" status="+std::to_string(rc));
+            if(rc!=VISE_OK){std::scoped_lock l(mu);f.session.delivery_failed(c);if(c.topic==Set){if(!f.approved.contains({c.mod,c.id}))retire_intent({c.mod,c.id});log("[Leonida MCM 0.1.1] Setting delivery failed: "+c.mod+"."+c.id+" status="+std::to_string(rc),VISE_LOG_WARN);}}}
         if(refresh)refresh_pause_label(*refresh);
     }
     bool add_pause(Language lang,vise_handle_t& out){
@@ -1231,14 +1267,14 @@ struct Adapter {
         {std::scoped_lock l(mu);if(!refreshing_pause||active||!started){refreshing_pause=false;return;}old=pause;old_lang=pause_language;}
         if(h->unregister_pause_entry(h->ctx,old)!=VISE_OK){
             {std::scoped_lock l(mu);refreshing_pause=false;}
-            log("[Leonida MCM 0.1.0] Pause label refresh unavailable; restart fallback",VISE_LOG_WARN);return;
+            log("[Leonida MCM 0.1.1] Pause label refresh unavailable; restart fallback",VISE_LOG_WARN);return;
         }
         vise_handle_t next{};bool ok=add_pause(target,next);bool restored=false;
         if(!ok)restored=add_pause(old_lang,next);
         {std::scoped_lock l(mu);pause=ok||restored?next:vise_handle_t{};if(ok)pause_language=target;refreshing_pause=false;}
-        if(ok)log("[Leonida MCM 0.1.0] Pause label registered: "+std::string(target==Language::Russian?"ru":"en"));
-        else if(restored)log("[Leonida MCM 0.1.0] Pause label refresh failed; previous row restored",VISE_LOG_WARN);
-        else log("[Leonida MCM 0.1.0] Pause registration failed; restart required",VISE_LOG_WARN);
+        if(ok)log("[Leonida MCM 0.1.1] Pause label registered: "+std::string(target==Language::Russian?"ru":"en"));
+        else if(restored)log("[Leonida MCM 0.1.1] Pause label refresh failed; previous row restored",VISE_LOG_WARN);
+        else log("[Leonida MCM 0.1.1] Pause registration failed; restart required",VISE_LOG_WARN);
     }
     bool start(const vise_host_api_v1* host){
         if(!host||host->abi_major!=1||host->abi_minor<11||host->size<offsetof(vise_host_api_v1,return_to_pause_entry)+sizeof(host->return_to_pause_entry))return false;
@@ -1254,7 +1290,7 @@ struct Adapter {
                 auto n=GetModuleFileNameW(self,file,DWORD(std::size(file)));if(n&&n<std::size(file))install_key=path_text(std::filesystem::path(file));}}
 #endif
         load_journal(pending_file(dir,install_key));auto stored=load_language(dir);f.saved_language=stored.value_or(Language::English);f.session.set_language(f.saved_language);
-        log("[Leonida MCM 0.1.0] Language loaded: "+std::string(stored?(*stored==Language::Russian?"ru":"en"):(dir.empty()?"profile unavailable; en":"no valid saved file; en")));
+        log("[Leonida MCM 0.1.1] Language loaded: "+std::string(stored?(*stored==Language::Russian?"ru":"en"):(dir.empty()?"profile unavailable; en":"no valid saved file; en")));
 #ifdef _WIN32
         for(auto name:{L"xinput1_4.dll",L"xinput9_1_0.dll"}){pad_lib=LoadLibraryExW(name,nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);if(pad_lib){pad_get=reinterpret_cast<PadFn>(reinterpret_cast<void*>(GetProcAddress(pad_lib,"XInputGetState")));if(pad_get)break;FreeLibrary(pad_lib);pad_lib=nullptr;}}
 #endif
@@ -1265,7 +1301,7 @@ struct Adapter {
         {std::scoped_lock l(mu);started=true;}
         {std::scoped_lock l(scan_mu);scan_stop=false;}
         scan_worker=std::thread([this]{scan_loop();});
-        log("[Leonida MCM 0.1.0] Own screen ready; scrollable tabs; inventory worker; native pause bridge; no extra hooks");return true;
+        log("[Leonida MCM 0.1.1] Own screen ready; scrollable tabs; inventory worker; native pause bridge; no extra hooks");return true;
     }
     void stop(){
         {std::scoped_lock l(mu);started=false;active=false;}
@@ -1281,7 +1317,7 @@ struct Adapter {
 #ifndef MCM_PAUSE_TEST
 VISE_PLUGIN_ENTRY(const vise_host_api_v1*h,vise_plugin_info_v1*info){
     if(!h||!info||h->abi_major!=1)return VISE_ERR_ABI_MISMATCH;
-    *info={};info->size=sizeof *info;info->abi_major=1;info->abi_minor=11;info->name=mcm::view("Leonida MCM");info->version=mcm::view("0.1.0");info->author=mcm::view("Leonida MCM Contributors");
+    *info={};info->size=sizeof *info;info->abi_major=1;info->abi_minor=11;info->name=mcm::view("Leonida MCM");info->version=mcm::view("0.1.1");info->author=mcm::view("Leonida MCM Contributors");
     try{if(mcm::Adapter::inst().start(h))return VISE_OK;mcm::Adapter::inst().stop();return VISE_ERR_UNAVAILABLE;}catch(...){mcm::Adapter::inst().stop();return VISE_ERR_INTERNAL;}
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1*){try{mcm::Adapter::inst().stop();}catch(...){}}

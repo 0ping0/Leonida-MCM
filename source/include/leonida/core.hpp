@@ -50,12 +50,12 @@ inline std::string keybind_name(int code,Language l){
 }
 struct Setting {
     std::string id,label,help,section,label_ru,help_ru,section_ru;
-    Kind kind{};bool requires_restart=false,startup_recovery=false;
+    Kind kind{};bool requires_restart=false,startup_recovery=false,session_only=false;
     J value,def;
     double lo=0,hi=1,step=1;
     std::vector<std::string> options,options_ru;
     bool same(const Setting& b)const{
-        return id==b.id&&label==b.label&&help==b.help&&section==b.section&&kind==b.kind&&requires_restart==b.requires_restart&&startup_recovery==b.startup_recovery&&def==b.def&&lo==b.lo&&hi==b.hi&&step==b.step&&options==b.options&&label_ru==b.label_ru&&help_ru==b.help_ru&&section_ru==b.section_ru&&options_ru==b.options_ru;
+        return id==b.id&&label==b.label&&help==b.help&&section==b.section&&kind==b.kind&&requires_restart==b.requires_restart&&startup_recovery==b.startup_recovery&&session_only==b.session_only&&def==b.def&&lo==b.lo&&hi==b.hi&&step==b.step&&options==b.options&&label_ru==b.label_ru&&help_ru==b.help_ru&&section_ru==b.section_ru&&options_ru==b.options_ru;
     }
 };
 struct Mod {
@@ -133,6 +133,11 @@ inline std::optional<Mod> decode_mod(const J& j){
         if(auto it=r.find("startup_recovery");it!=r.end()){
             if(!it->is_boolean())return {};
             s.startup_recovery=it->get<bool>();if(s.startup_recovery&&!s.requires_restart)return {};
+        }
+        if(auto it=r.find("session_only");it!=r.end()){
+            if(!it->is_boolean())return {};
+            s.session_only=it->get<bool>();
+            if(s.session_only&&(s.requires_restart||s.startup_recovery))return {};
         }
         auto k=str(r,"kind");
         if(k=="bool")s.kind=Kind::Bool;
@@ -249,6 +254,8 @@ struct Core {
         b.startup_recovery=startup&&s.startup_recovery;b.notice_shown=informed;
         J payload={{"mod_id",b.mod},{"id",b.id},{"value",v},{"request_id",b.pending}};
         if(b.startup_recovery)payload["startup_recovery"]=true;
+        // Opt-in row: older hosts omit this flag, so adapters may fail closed.
+        if(s.session_only)payload["session_only"]=true;
         commands.push_back({std::string(Set),std::move(payload),b.mod,b.id,b.pending});
     }
     void begin_tick(Time now,std::vector<Cmd>& cmds){

@@ -1,5 +1,6 @@
 #pragma once
-// Read-only bounded catalog; never opens scripts or executable payloads.
+// Read-only bounded catalog; only manifest files and PE resource metadata.
+#include "pe_version.hpp"
 namespace mcm {
 namespace fs=std::filesystem;
 struct Installed {std::string id,name,version,source; bool disabled=false,package=false,resources=false;};
@@ -10,6 +11,19 @@ inline bool package_id(const std::string& id){
     if(!id_ok(id)||id.front()=='.'||id.front()=='_'||id.front()=='-'||id.back()=='.'||id.find("..")!=std::string::npos)return false;
     auto s=ascii_lower(id);auto stem=s.substr(0,s.find('.'));
     return s!="lib"&&s!="examples"&&stem!="con"&&stem!="prn"&&stem!="aux"&&stem!="nul"&&!(stem.size()==4&&(stem.starts_with("com")||stem.starts_with("lpt"))&&stem.back()>='1'&&stem.back()<='9');
+}
+inline std::string inventory_version(std::string v){
+    if(!text_ok(v,64)||v.find_first_not_of(' ')==std::string::npos)return {};
+    // Reject invisible control/bidi overrides, including decoded C1 controls.
+    for(size_t i=0;i<v.size();++i){
+        auto c=static_cast<unsigned char>(v[i]);
+        if(c==0xc2&&i+1<v.size()&&(static_cast<unsigned char>(v[i+1])>=0x80&&static_cast<unsigned char>(v[i+1])<=0x9f))return {};
+        if(c==0xe2&&i+2<v.size()){
+            auto b=static_cast<unsigned char>(v[i+1]),d=static_cast<unsigned char>(v[i+2]);
+            if((b==0x80&&((d>=0x8b&&d<=0x8f)||(d>=0xaa&&d<=0xae)))||(b==0x81&&d>=0xa0&&d<=0xaf))return {};
+        }
+    }
+    return v;
 }
 inline std::optional<std::string> manifest_text(const fs::path& p){
     if(!ordinary(p,false,false))return {};
@@ -30,7 +44,7 @@ inline bool ordinary_chain(fs::path p){for(;!p.empty();){if(!ordinary(p,true,fal
 inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
     InstalledList out;try{
         if(packages.empty()||runner.empty()||!packages.is_absolute()||!runner.is_absolute()||packages.filename()!="packages"||!ordinary_chain(packages)||!ordinary_chain(runner))return out;
-        out.available=true;size_t examined=0;
+        out.available=true;size_t examined=0;std::set<std::string> seen_packages,seen_native;
         auto walk=[&](const fs::path& dir,auto visitor){
             std::error_code ec;if(!fs::exists(dir,ec)){if(ec)out.partial=true;return;}if(!ordinary_chain(dir)){out.partial=true;return;}
             fs::directory_iterator it(dir,ec),end;for(;!ec&&it!=end;it.increment(ec)){
@@ -38,10 +52,26 @@ inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
             }if(ec)out.partial=true;
         };
         auto pkg=[&](const fs::path& p,bool disabled){
-            auto id=path_text(p.filename());if(!package_id(id)||id=="mcm"||!ordinary(p,true,false))return;
+            auto id=path_text(p.filename());auto key=ascii_lower(id);if(!package_id(id)||key=="mcm"||seen_packages.contains(key)||!ordinary(p,true,false))return;
             auto raw=manifest_text(p/"vise.mod.json");if(!raw)return;
             auto j=parse(view(*raw));if(!j||str(*j,"schema")!="vise.mod.v1"||str(*j,"id")!=id)return;
-            auto n=str(*j,"name",id.c_str());if(!text_ok(n,96))n=id;auto v=str(*j,"version");if(!text_ok(v,64,true))v.clear();
+            auto n=str(*j,"name",id.c_str());if(!text_ok(n,96))n=id;auto v=inventory_version(str(*j,"version"));
+            // A valid active package's explicitly declared native
+            // plugin wins over same basename in the legacy flat locations.
+            if(!disabled){
+                auto declared=j->find("plugins");
+                if(declared!=j->end()&&declared->is_array()&&declared->size()<=64)
+                    for(auto& d:*declared){
+                        if(!d.is_string())continue;
+                        auto name=d.get<std::string>();if(!text_ok(name,192)||name.find(':')!=std::string::npos||name.find('\\')!=std::string::npos)continue;
+                        auto rel=fs::path(std::u8string(reinterpret_cast<const char8_t*>(name.data()),name.size()));if(rel.is_absolute()||rel.has_root_path())continue;
+                        size_t depth=0;bool bad=false;for(const auto& part:rel)if(++depth>8||!package_id(path_text(part)))bad=true;
+                        if(bad||ascii_lower(path_text(rel.extension()))!=".asi")continue;
+                        if(seen_native.size()>=256){out.partial=true;break;}
+                        seen_native.insert(ascii_lower(path_text(rel.filename())));
+                    }
+            }
+            seen_packages.insert(key);
             out.entries.push_back({id,n,v,disabled?"packages/.disabled/"+id:"packages/"+id,disabled,true,false});
         };
         walk(packages,[&](auto p){pkg(p,false);});
@@ -51,7 +81,12 @@ inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
             auto name=path_text(p.filename());if(!text_ok(name,96))return;
             auto id=ascii_lower(path_text(p.stem()));
             if(id=="vise-menu"||id=="vise-luau"||id=="vise-vfs"||id=="vise-mnk"||id=="vise-textures")return;
-            out.entries.push_back({"",name,"",source+"/"+name,false,false,false});
+            auto v=std::string{};
+            if(ext==".asi"||ext==".dll"){
+                if(ext==".asi"&&!seen_native.insert(ascii_lower(name)).second)return;
+                v=pe::version(p);
+            }
+            out.entries.push_back({"",name,v,source+"/"+name,false,false,false});
         };
         walk(runner/"plugins",[&](auto p){flat(p,".asi","plugins");});
         walk(packages.parent_path()/"scripts",[&](auto p){flat(p,".luau","scripts");});
@@ -66,7 +101,7 @@ inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
             if(!package_id(id))return;
             auto raw=manifest_text(p/"vise.mod.json");if(!raw)return;
             auto j=parse(view(*raw));if(!j||str(*j,"schema")!="vise.mod.v1"||str(*j,"id")!=id)return;
-            auto n=str(*j,"name",id.c_str());if(!text_ok(n,96))n=id;auto v=str(*j,"version");if(!text_ok(v,64,true))v.clear();
+            auto n=str(*j,"name",id.c_str());if(!text_ok(n,96))n=id;auto v=inventory_version(str(*j,"version"));
             out.entries.push_back({"",n,v,"mods/"+id,false,false,false});
         });
 
