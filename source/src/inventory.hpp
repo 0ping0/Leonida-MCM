@@ -3,7 +3,7 @@
 #include "pe_version.hpp"
 namespace mcm {
 namespace fs=std::filesystem;
-struct Installed {std::string id,name,version,source; bool disabled=false,package=false,resources=false;};
+struct Installed {std::string id,name,version,source; bool disabled=false,package=false,resources=false;std::string description,description_ru;};
 struct InstalledList {std::vector<Installed> entries;bool available=false,partial=false;};
 inline std::string path_text(const fs::path& p){auto x=p.u8string();return {reinterpret_cast<const char*>(x.data()),x.size()};}
 inline std::string ascii_lower(std::string s){for(auto& c:s)if(c>='A'&&c<='Z')c=char(c+32);return s;}
@@ -12,8 +12,8 @@ inline bool package_id(const std::string& id){
     auto s=ascii_lower(id);auto stem=s.substr(0,s.find('.'));
     return s!="lib"&&s!="examples"&&stem!="con"&&stem!="prn"&&stem!="aux"&&stem!="nul"&&!(stem.size()==4&&(stem.starts_with("com")||stem.starts_with("lpt"))&&stem.back()>='1'&&stem.back()<='9');
 }
-inline std::string inventory_version(std::string v){
-    if(!text_ok(v,64)||v.find_first_not_of(' ')==std::string::npos)return {};
+inline std::string inventory_plain(std::string v,size_t maximum){
+    if(!text_ok(v,maximum)||v.find_first_not_of(' ')==std::string::npos)return {};
     // Reject invisible control/bidi overrides, including decoded C1 controls.
     for(size_t i=0;i<v.size();++i){
         auto c=static_cast<unsigned char>(v[i]);
@@ -23,6 +23,16 @@ inline std::string inventory_version(std::string v){
             if((b==0x80&&((d>=0x8b&&d<=0x8f)||(d>=0xaa&&d<=0xae)))||(b==0x81&&d>=0xa0&&d<=0xaf))return {};
         }
     }
+    return v;
+}
+inline std::string inventory_version(std::string v){return inventory_plain(std::move(v),64);}
+inline std::string inventory_description(std::string v){
+    // Flatten author-provided whitespace and bound the read-only information.
+    for(auto& c:v)if(c=='\n'||c=='\r'||c=='\t')c=' ';
+    if(inventory_plain(v,4096).empty())return {};
+    for(auto& c:v)if(c=='~')c=' '; // do not interpret author data as UI markup
+    if(!text_ok(v,4096)||v.find_first_not_of(' ')==std::string::npos)return {};
+    if(v.size()>160){size_t n=157;while(n&&(static_cast<unsigned char>(v[n])&0xc0)==0x80)--n;v.resize(n);v+="...";}
     return v;
 }
 inline std::optional<std::string> manifest_text(const fs::path& p){
@@ -72,7 +82,7 @@ inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
                     }
             }
             seen_packages.insert(key);
-            out.entries.push_back({id,n,v,disabled?"packages/.disabled/"+id:"packages/"+id,disabled,true,false});
+            out.entries.push_back({id,n,v,disabled?"packages/.disabled/"+id:"packages/"+id,disabled,true,false,inventory_description(str(*j,"description")),inventory_description(str(*j,"description_ru"))});
         };
         walk(packages,[&](auto p){pkg(p,false);});
         walk(packages/".disabled",[&](auto p){pkg(p,true);});
@@ -102,7 +112,7 @@ inline InstalledList inventory(const fs::path& packages,const fs::path& runner){
             auto raw=manifest_text(p/"vise.mod.json");if(!raw)return;
             auto j=parse(view(*raw));if(!j||str(*j,"schema")!="vise.mod.v1"||str(*j,"id")!=id)return;
             auto n=str(*j,"name",id.c_str());if(!text_ok(n,96))n=id;auto v=inventory_version(str(*j,"version"));
-            out.entries.push_back({"",n,v,"mods/"+id,false,false,false});
+            out.entries.push_back({"",n,v,"mods/"+id,false,false,false,inventory_description(str(*j,"description")),inventory_description(str(*j,"description_ru"))});
         });
 
     }catch(...){out.partial=true;}

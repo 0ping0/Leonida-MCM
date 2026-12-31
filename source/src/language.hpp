@@ -51,7 +51,7 @@ inline std::optional<Language> load_language(const std::filesystem::path& dir)no
     try{
         if(dir.empty()||!dir.is_absolute()||!ordinary(dir,true,false))return {};
         auto p=dir/"language.txt";if(!ordinary(p,false,false))return {};
-        char b[8]{};size_t n=0;
+        char b[16]{};size_t n=0;
 #if defined(_WIN32)
         HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(f==INVALID_HANDLE_VALUE)return {};
@@ -64,8 +64,9 @@ inline std::optional<Language> load_language(const std::filesystem::path& dir)no
         f.read(b,sizeof b);n=static_cast<size_t>(f.gcount());if(n==sizeof b&&!f.eof())return {};
 #endif
         std::string_view v(b,n);
-        if(v=="en"||v=="en\n"||v=="en\r\n")return Language::English;
-        if(v=="ru"||v=="ru\n"||v=="ru\r\n")return Language::Russian;
+        if(v.ends_with("\n"))v.remove_suffix(1);
+        if(v.ends_with("\r"))v.remove_suffix(1);
+        return parse_language(v);
     }catch(...){}
     return {};
 }
@@ -80,7 +81,8 @@ inline bool save_language(const std::filesystem::path& dir,Language l,std::strin
         std::error_code e;
         if(!ordinary(dir,true,false)){std::filesystem::create_directory(dir,e);if(e||!ordinary(dir,true,false))return fail("create settings directory",e.value());}
         auto dest=dir/"language.txt";if(!ordinary(dest,false,true))return fail("language file not ordinary");
-        const auto token=l==Language::Russian?std::string_view("ru\n"):std::string_view("en\n");
+        if(!language_valid(int(l)))return fail("invalid language");
+        const auto token=std::string(language_code(l))+"\n";
         auto tmp=dir/("language.tmp."+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 #if defined(_WIN32)
         HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);

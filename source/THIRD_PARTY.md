@@ -1,6 +1,8 @@
 # Third-party notices
 
 Leonida MCM source code is provided under the MIT license at the repository root.
+## Components and licenses
+
 Other components retain their own licenses:
 
 - **VISE SDK** from [VISE v1.2.0](https://github.com/letilav0/VISE/tree/v1.2.0),
@@ -17,10 +19,10 @@ Other components retain their own licenses:
   statically links runtime components; the accompanying licenses/LLVM-LICENSE.txt,
   licenses/MinGW-w64-runtime.txt and licenses/winpthreads.txt contain the
   corresponding redistributed runtime notices. No compiler or Windows system
-  DLL is bundled. XInput is loaded from the system at runtime.
+  DLL is bundled. XInput is loaded from the system at runtime. The 0.1.2 release check uses Windows WinHTTP; no Windows DLL is redistributed.
 
-The UI uses VISE's documented pause entry, drawing and event APIs. No game
-assets, game executables, extracted fonts, private local skin, save data,
-launcher files, or custom game hooks are included. Optional local conversion
+## Distribution boundaries
+
+The UI uses VISE's documented pause, settings-page, drawing, events and cooperative hook facilities. The MCM binary contains its own narrowly scoped, signature-checked native UI integrations; no modified VISE binary, game assets/executables, extracted fonts, private local skin, save data or launcher files are included. Optional local conversion
 tools process resources the player supplies locally; their outputs are not
 part of this distribution. GTA and associated marks belong to their owners.

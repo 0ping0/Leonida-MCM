@@ -1,82 +1,82 @@
-# Connect a VISE mod to Leonida MCM by hand
+# Adapt your mod to Leonida MCM
 
-MCM provides the interface and sends approved preferences over the VISE event
-bus. Your mod owns validation, persistence and safe runtime effects. No AI or
-UI rendering code is required.
+Leonida MCM is a settings interface, not a configuration engine for other mods. Your mod exposes settings through the VISE event bus or an explicit package-local INI declaration. Event adapters process approved changes and own their storage and runtime behavior. MCM makes the page, controls and localized labels for you.
 
-## Start with one switch
+## 1. Choose an integration path
 
-1. Read `tutorial/minimal_adapter.luau`: one harmless boolean, no hotkeys or game effects.
-2. In your existing VISE package use its actual manifest ID and entry script.
-   Do not register two adapters with the same mod_id.
-3. Customize the mod title/version, real preference and existing persistence.
-   For a new package use the full Example layout, renaming its folder and manifest ID.
-4. Keep target/request validation, event replies, discovery and unload behavior.
-   The tab is generated automatically after registration.
+| Your mod | What to adapt |
+| --- | --- |
+| VISE package with an existing INI | Ship a small [mcm.json declaration](../../source/DECLARATIVE_INI.md) (0.1.2). No extra integration code. |
+| Luau script in a VISE package | Add the event adapter to the existing entry script. Start with [one switch](tutorial/minimal_adapter.luau). |
+| Native VISE plugin (`.asi` or `.dll`) | Subscribe and emit JSON via VISE's host event API. See [native integration](../../docs/NATIVE_ADAPTER.md). |
+| Mixed Luau + native plugin | Choose one adapter/owner for the mod ID; forward approved values to the subsystem through your existing internal interface. Never register the same ID twice. |
+| Legacy/standalone mod without the event API | It is displayed in Installed mods when detected. A compatible event adapter and a safe setting interface are needed to make it configurable. MCM does not edit arbitrary INI files or call unknown functions. |
 
-## Guide to the full main.luau
+An adapter can remain small: keep your existing file layout, settings and behavior. You do not need to rewrite the mod into a new package or add a mandatory MCM dependency.
 
-| Section | Customize |
-|---|---|
-| 1. Identity and defaults | Manifest ID, version, defaults. |
-| 2. Optional input compatibility | Only needed for negotiated free keys, legacy presets and controller profiles. |
-| 3. Validation | Check every type, bound and increment. |
-| 4. Load preferences | Read your own storage before publishing the settings. |
-| 5. Publish UI schema | Rows, labels, groups, current values, defaults and descriptions. |
-| 6. Handle Apply/reset | Validate, persist, safely apply, acknowledge the canonical preference. |
-| 7. Demo runtime | Replace demo logging with your own behavior. |
-| 8. Adapter lifecycle | Keep initial registration, discovery and unload. |
+## 2. First working setting (Luau)
 
-## Setting fields
+1. Open [tutorial/minimal_adapter.luau](tutorial/minimal_adapter.luau). Copy its pattern into your own entry script; it is not separately installable.
+2. Use the actual `vise.mod.id` (for a package) and your own version. Give standalone mods stable unique IDs. Avoid translating or reusing IDs for different meanings.
+3. Load your existing preference before calling `register()`. Test its type; `false` is not a missing value.
+4. Describe the setting in `mcm.v1.register`, subscribe to `mcm.v1.set` and `mcm.v1.discover`, and unregister on unload.
+5. In `set`, validate the target, setting, request ID, type and permissible values. Save/apply safely, then reply with the **actual canonical value** and the same request ID. If rejected, report `ok=false` with the actual retained value.
+6. Run GTA with MCM and look for the mod tab; run it without MCM too.
 
-| Field | Required | Meaning |
-|---|---|---|
-| id | yes | Stable unique setting ID within this mod. Do not translate it. |
-| label | yes | Fallback display label. |
-| kind | yes | bool, int, float, list or keybind. |
-| value | yes | Currently selected/saved canonical preference. |
-| default | yes | Factory reset value. |
-| section | no | Group heading; default General. |
-| help | no | Right-side help. |
-| *_ru | no | Russian labels, section, help and list options. |
-| requires_restart | no | true if the effect takes place on next game start. |
+For a new package, copy the full Example layout; rename the package directory, manifest ID/name/version and adapter identity. Do not copy the Example on top of existing mod files.
 
-Integer and float sliders need min/max/step. A list needs options and a
-**zero-based** integer value/default; options_ru must have the same ordering
-and length. Free keybind requires capability negotiation (sections 2, 5, 8).
-A controller profile is a normal list, not free button capture.
+## 3. Choose control types
 
-Do not load boolean values with an `or` fallback: false is a legitimate
-stored preference. Test the value's type explicitly.
+All rows use `id`, `label`, `kind`, `value` (current preference) and `default` (factory reset). Optional `section`, `help` and `_ru` fields separate and explain controls. These are row examples, to be inserted into `settings`:
 
-## Event flow
+| Control | `kind` | Example fields beyond id/label/kind |
+| --- | --- | --- |
+| On/off | `bool` | `value=true, default=false` |
+| Integer slider | `int` | `min=0, max=10, step=2, value=4, default=4` |
+| Decimal slider | `float` | `min=0, max=1, step=0.1, value=0.5, default=0.5` |
+| Choice / preset | `list` | `options={"Low","High"}, value=0, default=0` |
+| Free keyboard binding | `keybind` | `value=0, default=0` (after capability negotiation) |
 
-- `mcm.v1.discover`: send `mcm.v1.register` again.
-- `mcm.v1.set`: check mod_id, id, request_id and value before applying.
-- `mcm.v1.state`: reply with the same request ID, canonical actual selected
-  preference, ok and a reason on rejection. Do not acknowledge rejected writes.
-- `mcm.v1.unregister`: remove the settings on unload.
+Lists use zero-based indices: `0` is the first option. A controller profile is a normal list, not free button capture. Float values may arrive with binary32 rounding; use a tolerance or canonicalize your own increments. Do not change saved index meanings when editing choices. For English-only, provide base `title`, `label`, `options` in English; translations are optional. See the [complete protocol](../../source/PROTOCOL.md) for all limits and examples.
 
-X approves drafts; B discards unapproved changes; resets are ordinary set
-requests. VISE may suspend script ticks in Pause, so mods confirm after the
-world resumes. With requires_restart=true, persist the next-start preference
-but do not unsafely reinitialize the active subsystem. MCM displays a notice
-after the matching successful acknowledgement. The theme illustrates this.
+## 4. Choose how an approved change takes effect
 
-Settings must be idempotent reversible preferences, never commands, rewards,
-transactions or game-save changes. MCM can recover explicitly approved but
-interrupted assignments on the next launch. Your mod still owns actual
-persistence; VISE storage acceptance is not proof of a disk flush. Test
-real restart behavior.
+| Behavior | Fields | Adapter responsibility |
+| --- | --- | --- |
+| Normal persistent preference | No special field | Save and apply when safe; return actual value. |
+| Temporary (current session) | `session_only=true` | Do not persist; reject SET without the session-only marker and reject recovered startup requests. |
+| Requires game restart | `requires_restart=true` | Save selected value; activate it at the next safe startup rather than reinitializing live systems. |
+| Safe startup recovery | `requires_restart=true, startup_recovery=true` | Only declare if early initialization can safely activate a recovered preference. Reply `applied_on_startup=true` only when actually active. |
 
-## Checklist
+Session-only is incompatible with restart/startup recovery. A persistent preference is idempotent and reversible, never a command, reward, money transfer or game-save edit.
 
-- Mod works with and without MCM; its tab appears when installed.
-- Defaults and values satisfy the schema and validator.
-- Apply, discard, scoped resets, rejected requests and restart work.
-- Run `python3 tests/test_example.py /path/to/luau` for the mock entrypoint
-  regression, and `python3 tests/test_minimal.py /path/to/luau` for the one-switch tutorial. They are not a substitute for testing in GTA.
+While the game is paused, VISE script callbacks can stop. The displayed Apply action approves drafts; Back discards unapproved ones. Scoped resets in the native frontend stage defaults, and SET is sent only after Apply. Follow the active renderer's displayed controls. Restart notices appear immediately after durable approval, not after successful adapter execution. Return to gameplay before restarting unless the adapter genuinely supports early startup recovery. MCM's journal tracks approved interrupted intent; it is not the mod's settings storage.
 
-See `source/PROTOCOL.md` in the main MCM archive for exact protocol limits.
+## 5. Find the relevant part of the full Example
 
-0.1.5: the restart prompt appears immediately on durable approval. Optional startup_recovery=true allows a matching recovered preference to initialize safely during the next launch; applied_on_startup=true acknowledges actual activation, not just saving. Otherwise resume gameplay before restarting.
+The runnable [main.luau](packages/leonida_mcm_example/scripts/main.luau) is deliberately harmless. Version 0.1.6 renders a read-only demo HUD from the accepted preferences and shows a keyboard/controller pulse on a fresh chord. It changes no gameplay or game saves. The HUD uses the documented VISE 1.2.2 UI API, and drawing performs no native calls, persistence or input polling.
+
+| Numbered section | Customize / keep |
+| --- | --- |
+| 1. Identity and defaults | Actual ID/version; stable defaults. |
+| 2. Input compatibility | Optional: free keys, legacy presets and controller profiles. |
+| 3. Validation | Validate each type, bound and increment. |
+| 4. Load preferences | Use your own storage before registering. |
+| 5. Publish UI schema | Describe rows, sections, labels, current/default values. |
+| 6. Handle Apply/reset | Keep target checks, safe save/apply and canonical acknowledgments. |
+| 7. Demo runtime / 7b. Visual demo | Connect your own runtime behavior; the sample HUD shows the applied preferences and input pulses. |
+| 8. Lifecycle | Subscribe before registering; discover, capabilities, unload. |
+
+If you only need switches and sliders, skip the optional input/theme-specific logic and demo drawing. The one-switch tutorial is the smallest usable pattern. [README.md](README.md) lists the visible outcomes of all six Example settings.
+
+## 6. Verify before release
+
+- MCM installed: the correct mod tab, labels, values and defaults appear. Without MCM: normal mod behavior.
+- Apply, discard, row/tab reset and rejected requests behave correctly; other mods are unaffected.
+- Restart: reopen GTA and check actual stored preferences; `vise.storage.set` acceptance is not proof of disk flush. Session-only rows return to their ordinary startup value.
+- Optional bindings: test capability fallback, exact modifiers, release/press and conflicts.
+- Run `python3 tests/test_minimal.py /path/to/luau`, `python3 tests/test_example.py /path/to/luau`, and `python3 tests/test_visual.py /path/to/luau` from the Example folder; these mock the VISE entrypoint, not the live game.
+
+If a tab is missing, verify the unique mod ID, the required base fields, value types, numeric bounds, list indices and the VISE log. If a setting is pending, close Pause so the script can receive SET and reply STATE. See the [developer reference](../../source/PROTOCOL.md) for precise events, keybind negotiation and recovery rules.
+
+For related mods, opt into [series metadata](../../source/SERIES.md) in each registration or mcm.json; settings remain independent. MCM translates its own interface, not mod content: use base strings and optional `_ru`. Free-keybind support is negotiated without changing the existing wire format. Follow the current MCM frontend's hints.

@@ -1,0 +1,26 @@
+{
+  "schema": "leonida.ini.v1",
+  "ini": "test.ini",
+  "settings": [
+    {
+      "section": "General",
+      "key": "Enabled",
+      "default": false,
+      "requires_restart": false
+    },
+    {
+      "section": "General",
+      "key": "Strength",
+      "default": 4,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "requires_restart": false
+    }
+  ],
+  "series": {
+    "id": "leonida.demo.native-series",
+    "title": "Native Series Demo",
+    "title_ru": "Серия Native (тест)"
+  }
+}

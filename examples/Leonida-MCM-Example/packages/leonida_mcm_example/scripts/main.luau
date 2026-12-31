@@ -1,6 +1,7 @@
--- LEONIDA MCM EXAMPLE | Annotated developer template (v0.1.5)
+-- LEONIDA MCM EXAMPLE | Annotated developer template (v0.1.6)
 -- READ FIRST: GETTING_STARTED.md / GETTING_STARTED_RU.md in this archive.
--- This example intentionally changes no game state. Its demo action only logs.
+-- This example intentionally changes no game state. A read-only HUD displays
+-- the actual accepted preferences; input triggers a visible in-memory pulse.
 --
 -- To adapt your own mod manually:
 --   1. Give vise.mod.json a unique ID, name and version.
@@ -17,7 +18,7 @@
 -- The manifest is the identity for package inventory and all MCM events.
 local ID = if vise.mod then vise.mod.id else "leonida_mcm_example"
 -- Keep this in sync with vise.mod.json; do not reuse setting IDs for new meanings.
-local VERSION = "0.1.5"
+local VERSION = "0.1.6"
 local events = vise.events
 -- CUSTOMIZE: each key below is a stable setting ID. The UI reset uses the
 -- same defaults declared in register(). Lists use ZERO-based option indexes.
@@ -147,8 +148,8 @@ local function hotkey_schema()
             default=0,
             section="Input",
             section_ru="Управление",
-            help="Press A/Enter to assign a keyboard key, optionally Ctrl/Shift. Delete clears. Logs only; other game/mod bindings are not blocked.",
-            help_ru="A/Enter — назначить клавишу, можно Ctrl/Shift. Delete — очистить. Только запись в журнал; чужие привязки не блокируются.",
+            help="Assign a key (Ctrl/Shift optional); Delete clears. Apply and return to gameplay, then press the chord to flash the demo HUD. Input is not blocked.",
+            help_ru="Назначьте клавишу (Ctrl/Shift), Delete очищает. После Apply выйдите из паузы и нажмите её: HUD мигнёт. Ввод не блокируется.",
         }
     end
     return {
@@ -162,8 +163,8 @@ local function hotkey_schema()
         options_ru={"Отключено","Ctrl+Shift+Num 1","Ctrl+Shift+Num 2","Ctrl+Shift+Num 3"},
         section="Input",
         section_ru="Управление",
-        help="Compatibility preset for MCM versions without free key capture.",
-        help_ru="Готовая комбинация для версий MCM без свободной привязки.",
+        help="Choose a preset for older MCM versions. The chord flashes the demo HUD in gameplay.",
+        help_ru="Пресет для старых MCM. Комбинация подсвечивает HUD в игре.",
     }
 end
 
@@ -186,8 +187,8 @@ local function register()
                 default=true,
                 section="General",
                 section_ru="Основное",
-                help="Enables keyboard and controller demo logging; no game effect.",
-                help_ru="Включает тестовую запись с клавиатуры и геймпада; на игру не влияет.",
+                help="Show the demo HUD and react to assigned keyboard/controller input. Off removes it and stops demo input polling.",
+                help_ru="Показывает HUD и реакцию на ввод. Выкл. скрывает HUD и прекращает опрос демо-клавиш.",
             },
             -- INT: integer slider; value and default must be on the step grid.
             {
@@ -202,8 +203,8 @@ local function register()
                 step=2,
                 section="General",
                 section_ru="Основное",
-                help="Integer slider 0–10, step 2.",
-                help_ru="Целочисленный ползунок 0–10, шаг 2.",
+                help="Number of filled HUD tiles: 0–10, step 2.",
+                help_ru="Число подсвеченных плиток HUD: 0–10, шаг 2.",
             },
             -- FLOAT: decimal slider; validator handles float32 roundoff.
             {
@@ -218,11 +219,11 @@ local function register()
                 step=0.1,
                 section="General",
                 section_ru="Основное",
-                help="Decimal slider 0–1, step 0.1.",
-                help_ru="Дробный ползунок 0–1, шаг 0,1.",
+                help="HUD meter fill: 0–100%, step 10%. Independent of the tile count.",
+                help_ru="Заполнение шкалы HUD от 0 до 100%, шаг 10%. Не зависит от плиток.",
             },
             -- LIST + RESTART: saved preference differs from effective runtime value.
-            -- requires_restart asks MCM to display a notice after a matching OK reply.
+            -- requires_restart requests a notice on durable approval; the matching OK reply confirms the saved choice.
             {
                 id="theme",
                 label="Example theme",
@@ -236,8 +237,8 @@ local function register()
                 options_ru={"Тёмная","Светлая"},
                 section="Appearance",
                 section_ru="Оформление",
-                help="Saved immediately; the demo log uses this theme on next game start.",
-                help_ru="Выбор сохраняется, в тестовом журнале действует после перезапуска игры.",
+                help="Changes the HUD background and text colors after restarting GTA. The current theme stays active until then.",
+                help_ru="Меняет фон и текст HUD после перезапуска GTA. До него действует текущая тема.",
             },
             -- KEYBIND (or fallback list on older hosts).
             hotkey_schema(),
@@ -254,8 +255,8 @@ local function register()
                 section_ru="Управление",
                 options={"Disabled","LB + RB / L1 + R1","LS + RS / L3 + R3","LB / L1 + D-pad Up"},
                 options_ru={"Отключено","LB + RB / L1 + R1","LS + RS / L3 + R3","LB / L1 + крестовина вверх"},
-                help="Choose a preset chord separately from the keyboard. Release both buttons, then press the pair to log once. Game input is not blocked; choose a profile that suits your controls.",
-                help_ru="Выберите готовую комбинацию независимо от клавиатуры. Отпустите обе кнопки, затем нажмите их вместе: одна запись в журнал. Управление игры не блокируется.",
+                help="Select a controller chord independent of the keyboard. Release both buttons, then press both to flash the demo HUD. Game input is not blocked.",
+                help_ru="Отдельная комбинация геймпада. Отпустите обе кнопки, затем нажмите вместе: HUD мигнёт. Ввод не блокируется.",
             },
         },
     })
@@ -271,6 +272,10 @@ end
 local armed = false
 local was_down = false
 local pad_armed = false
+local pulse_left = 0
+local last_source = "Ready"
+local demo_hits = 0
+local last_tick_at = nil
 
 local function set(p)
     -- Ignore unrelated, unknown or malformed requests; never touch other mods.
@@ -305,6 +310,10 @@ local function set(p)
                 if p.id == "enabled" or p.id == "gamepad_profile" then
                     pad_armed = false
                 end
+                if p.id == "enabled" and not candidate then
+                    pulse_left = 0
+                    last_source = "Ready"
+                end
             else
                 why = "Storage write failed"
                 why_ru = "Не удалось сохранить настройку"
@@ -331,11 +340,16 @@ local function set(p)
 end
 
 -- 7. DEMO RUNTIME | Собственное поведение мода
--- CUSTOMIZE: replace this logging-only behavior with your own reversible
--- gameplay feature. MCM does not implement gameplay logic for you.
--- Only read selected documented input names; no global hooks or suppression.
--- A full base-key release is required before another log. Modifier changes alone
--- while the base key is held never count as a fresh press.
+-- CUSTOMIZE: replace these purely visual actions with your own safe feature.
+-- MCM only carries preferences. The following actions do not alter gameplay.
+-- Read selected documented input names; no global hooks or input suppression.
+-- A full base-key release is required before another pulse. Modifier changes
+-- alone while the base key is held never count as a fresh press.
+local function signal_demo(source)
+    last_source = source
+    demo_hits = (demo_hits % 9999) + 1
+    pulse_left = 1.5 -- seconds of gameplay ticks; never saved or sent as MCM state.
+end
 local function keyboard_tick()
     if not values.enabled or values.hotkey == 0 then return end
     local input = vise.input
@@ -353,6 +367,7 @@ local function keyboard_tick()
     end
     if pressed and not was_down and input.is_down("CTRL") == want_ctrl and input.is_down("SHIFT") == want_shift and not input.is_down("ALT") then
         startup_theme_open = false
+        signal_demo("Keyboard")
         vise.log(string.format("[Leonida MCM Example] Hotkey VK %d | integer=%d | factor=%.1f | theme=%s",
             key, values.count, values.factor, if active_theme == 0 then "Dark" else "Light"))
     end
@@ -360,7 +375,7 @@ local function keyboard_tick()
 end
 
 -- Profile inputs are independent of keyboard binding. Require a fully
--- released pair after reconnect, re-enable, profile changes and each log.
+-- released pair after reconnect, re-enable, profile changes and each pulse.
 local function gamepad_tick()
     local profile = pad_profiles[values.gamepad_profile]
     local input = vise.input
@@ -377,19 +392,105 @@ local function gamepad_tick()
     elseif first and second and pad_armed then
         pad_armed = false
         startup_theme_open = false
+        signal_demo("Controller")
         vise.log(string.format("[Leonida MCM Example] Controller %s | integer=%d | factor=%.1f | theme=%s",
             profile.name, values.count, values.factor, if active_theme == 0 then "Dark" else "Light"))
     end
 end
 
 -- Keep feature ticks independent of whether the optional MCM is installed.
-local function tick()
+local function tick(dt)
+    -- Avoid drawing a gameplay card indefinitely after ticks stop (e.g. Pause).
+    -- os.clock is a Luau monotonic timing source, not a game/native call.
+    if os and type(os.clock) == "function" then last_tick_at = os.clock() else last_tick_at = 0 end
+    local step = if type(dt) == "number" and dt == dt and dt > 0 then math.min(dt, 0.25) else 1 / 60
+    pulse_left = math.max(0, pulse_left - step)
     if startup_theme_open then
         startup_ticks += 1
         if startup_ticks >= 120 then startup_theme_open = false end
     end
     keyboard_tick()
     gamepad_tick()
+end
+
+-- 7b. VISUAL DEMO | Наглядный результат
+-- Documented VISE 1.2.2 HUD API only: the render callback reads local state
+-- and draws a compact card, never calls natives, writes storage, or reads input.
+-- No image, custom font, canvas, or captured game assets are required.
+local palettes = {
+    [0] = {bg={0.10,0.12,0.17,0.92}, text={0.95,0.95,0.99,1}, track={0.28,0.30,0.38,1}, accent={0.72,0.57,0.96,1}},
+    [1] = {bg={0.93,0.94,0.97,0.94}, text={0.13,0.14,0.21,1}, track={0.72,0.75,0.82,1}, accent={0.43,0.26,0.70,1}},
+}
+local keyboard_pulse = {0.64,0.32,0.94,1}
+local controller_pulse = {0.12,0.67,0.63,1}
+local white_text = {1,1,1,1}
+local short_profiles = {[1]="LB+RB", [2]="LS+RS", [3]="LB+Up"}
+local named_keys = {[0x09]="Tab", [0x0d]="Enter", [0x20]="Space", [0x21]="PageUp", [0x22]="PageDown",
+    [0x23]="End", [0x24]="Home", [0x25]="Left", [0x26]="Up", [0x27]="Right", [0x28]="Down", [0x2d]="Insert"}
+local function keyboard_label()
+    local binding = values.hotkey
+    if binding == 0 then return "Unbound" end
+    if not free_mode and legacy_index(binding) == 0 then return "Inactive (legacy host)" end
+    local vk = binding % 256
+    local label = named_keys[vk]
+    if not label and ((vk >= 0x30 and vk <= 0x39) or (vk >= 0x41 and vk <= 0x5a)) then
+        label = string.char(vk)
+    elseif not label and vk >= 0x60 and vk <= 0x69 then
+        label = "Num " .. tostring(vk - 0x60)
+    elseif not label and vk >= 0x70 and vk <= 0x87 then
+        label = "F" .. tostring(vk - 0x70 + 1)
+    end
+    label = label or string.format("VK %02X", vk)
+    local prefix = if math.floor(binding / 256) % 2 == 1 then "Ctrl+" else ""
+    if math.floor(binding / 512) % 2 == 1 then prefix ..= "Shift+" end
+    return prefix .. label
+end
+local function draw_demo()
+    if not values.enabled or last_tick_at == nil then return end
+    if os and type(os.clock) == "function" and os.clock() - last_tick_at > 0.75 then return end
+    local ui = vise.ui
+    if not ui or type(ui.available) ~= "function" or not ui.available()
+        or type(ui.viewport_size) ~= "function" or type(ui.draw_rect) ~= "function"
+        or type(ui.draw_text) ~= "function" then return end
+    local vw, vh = ui.viewport_size()
+    -- Fixed pixel size keeps the default host font legible and never covers
+    -- an entire screen. A missing, invalid or very small target simply draws nothing.
+    if type(vw) ~= "number" or type(vh) ~= "number" or vw ~= vw or vh ~= vh
+        or vw == math.huge or vh == math.huge or vw < 372 or vh < 204 then return end
+    local x, y = vw - 352, 24
+    local p = palettes[active_theme]
+    local function rect(rx, ry, rw, rh, c)
+        if rw > 0 and rh > 0 then ui.draw_rect(x+rx, y+ry, rw, rh, c[1], c[2], c[3], c[4], 0) end
+    end
+    local function label(rx, ry, str, color)
+        ui.draw_text(x+rx, y+ry, str, color[1], color[2], color[3], color[4])
+    end
+    -- The HUD is a demonstration of all current values, not another settings menu.
+    rect(0,0,332,150,p.bg)
+    rect(0,0,4,150,p.accent)
+    label(12,9,"LEONIDA MCM EXAMPLE",p.text)
+    label(265,9,if active_theme == 0 then "DARK" else "LIGHT",p.text)
+    label(12,33,string.format("COUNT %d/10",values.count),p.text)
+    for i = 1,10 do
+        rect(140+(i-1)*17,35,13,13,if i <= values.count then p.accent else p.track)
+    end
+    label(12,55,string.format("FACTOR %d%%",math.floor(values.factor*100+0.5)),p.text)
+    rect(140,61,166,7,p.track)
+    rect(140,61,166*values.factor,7,p.accent)
+    label(12,78,"KEY: " .. keyboard_label(),p.text)
+    label(12,98,"PAD: " .. (short_profiles[values.gamepad_profile] or "Disabled"),p.text)
+    if pulse_left > 0 then
+        local pulse = if last_source == "Keyboard" then keyboard_pulse else controller_pulse
+        rect(8,117,316,26,pulse)
+        label(12,123,last_source .. " pulse #" .. tostring(demo_hits),white_text)
+    else
+        label(12,123,last_source .. " | pulses: " .. tostring(demo_hits),p.text)
+    end
+end
+-- Register once at script init. If the optional overlay surface is absent,
+-- the adapter + input log still work; VISE owns cleanup on unload.
+if vise.ui and type(vise.ui.on_hud) == "function" then
+    vise.ui.on_hud(draw_demo)
 end
 
 -- 8. ADAPTER LIFECYCLE | Регистрация и отключение

@@ -58,12 +58,17 @@ struct Setting {
         return id==b.id&&label==b.label&&help==b.help&&section==b.section&&kind==b.kind&&requires_restart==b.requires_restart&&startup_recovery==b.startup_recovery&&session_only==b.session_only&&def==b.def&&lo==b.lo&&hi==b.hi&&step==b.step&&options==b.options&&label_ru==b.label_ru&&help_ru==b.help_ru&&section_ru==b.section_ru&&options_ru==b.options_ru;
     }
 };
+struct Series {
+    std::string id,title,title_ru;
+    bool operator==(const Series&) const = default;
+};
 struct Mod {
     std::string id,title,version,title_ru;
+    std::optional<Series> series;
     std::vector<Setting> settings;
     uint64_t generation=0,seen=0;
     bool same(const Mod& b)const{
-        if(id!=b.id||title!=b.title||title_ru!=b.title_ru||version!=b.version||settings.size()!=b.settings.size())return false;
+        if(id!=b.id||title!=b.title||title_ru!=b.title_ru||version!=b.version||series!=b.series||settings.size()!=b.settings.size())return false;
         for(size_t i=0;i<settings.size();++i)if(!settings[i].same(b.settings[i]))return false;
         return true;
     }
@@ -80,7 +85,17 @@ inline std::string str(const J& j,const char* key,const char* fallback=""){
 inline std::string optional_translation(const J& j,const char* key,size_t cap){
     auto t=str(j,key);return text_ok(t,cap)?t:std::string{};
 }
-inline const std::string& loc(Language l,const std::string& en,const std::string& ru){return l==Language::Russian&&!ru.empty()?ru:en;}
+inline const std::string& loc(Language l,const std::string& en,const std::string& ru){return effective_language(l)==Language::Russian&&!ru.empty()?ru:en;}
+// Explicit namespaced series metadata is presentation only. Old, omitted,
+ // malformed or accidental IDs leave the adapter fully functional and standalone.
+inline std::optional<Series> decode_series(const J& j){
+    auto it=j.find("series");if(it==j.end()||!it->is_object())return {};
+    Series s{str(*it,"id"),str(*it,"title"),optional_translation(*it,"title_ru",96)};
+    auto dot=s.id.find('.');
+    if(!id_ok(s.id)||dot==std::string::npos||dot==0||dot+1==s.id.size()||
+       s.id.find("..")!=std::string::npos||s.id.back()=='.'||!text_ok(s.title,96))return {};
+    return s;
+}
 inline bool int_ok(const J& v){if(!v.is_number())return false;double n=v.get<double>();return std::isfinite(n)&&std::trunc(n)==n&&std::abs(n)<=1000000000.0;}
 inline bool float_ok(const J& v){return v.is_number()&&std::isfinite(v.get<double>())&&std::abs(v.get<double>())<=1000000.0;}
 inline bool value_ok(const Setting& s,const J& v,bool native=false){
@@ -117,6 +132,7 @@ inline std::optional<Mod> decode_mod(const J& j){
     Mod m; m.id=str(j,"mod_id");m.title=str(j,"title");m.version=str(j,"version");
     if(!id_ok(m.id)||!text_ok(m.title,96)||!text_ok(m.version,64,true))return {};
     m.title_ru=optional_translation(j,"title_ru",96);
+    m.series=decode_series(j);
     auto ls=j.find("settings");
     if(ls==j.end()||(!ls->is_array()&&!(ls->is_object()&&ls->empty()))||ls->size()>MaxSettings)return {};
     std::set<std::string> ids,sections;
@@ -231,9 +247,9 @@ struct Core {
                 b->pending=0;bool was_rejected=b->rejected;b->rejected=!j["ok"].get<bool>();b->help_dirty=was_rejected||b->rejected;
                 if(b->rejected){
                     b->queued.reset();
-                    auto msg=str(j,"reason","Not applied");if(!text_ok(msg,120))msg="Not applied";
+                    auto msg=str(j,"reason");if(!text_ok(msg,120))msg=std::string(tr(page_language,"Not yet applied","Изменение не применено"));
                     auto ru=optional_translation(j,"reason_ru",120);
-                    b->reason=page_language==Language::Russian?(ru.empty()?"Параметр не применён. См. журнал.":ru):msg;
+                    b->reason=effective_language(page_language)==Language::Russian?(ru.empty()?"Параметр не применён. См. журнал.":ru):msg;
                     log(LogLevel::Warn,id+"."+sid+" rejected: "+msg);
                 }else{
                     // If the user saw the durable-approval prompt already,

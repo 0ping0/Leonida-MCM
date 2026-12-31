@@ -1,11 +1,11 @@
 # Optional local UI asset conversion (private use)
 
 The normal MCM source/package does not contain Rockstar's textures or fonts.
-The MCM has an optional local-only skin, which the player may prepare from
+The compatibility renderer has an optional local-only skin, which the player may prepare from
 resources extracted from their own game installation. Do not publish copies
 of the generated game-derived artwork or fonts with the mod.
 
-Reference for the verified GTA build 1.0.2.1:
+## Verified source reference (GTA build 1.0.2.1)
 * scaleform_fontlib.rpf: hash_59491bd4a284bc97.gfx, 926563 bytes, GFX.
   GTA Art Deco Regular, Condensed Bold and Condensed Heavy include all 66
   Cyrillic letters and the Latin alphabet. The converter preserves quadratic
@@ -22,15 +22,20 @@ Reference for the verified GTA build 1.0.2.1:
   that label's rectangle in the opaque white region. The actual gradient
   and transparency remain. Other textures and map resources are not used.
 
+## Convert locally
+
 Reproducible local conversion (Python + fontTools + Pillow; use VISE 1.2.0's
 MIT-licensed scripts/ui_kit_swf_font.py from its published source for parsing):
 
     python source/tools/convert_local_game_font.py <your-gfx> <vise-source>/scripts/ui_kit_swf_font.py <local_game_folder>
     python source/tools/convert_local_game_textures.py --tabs <your-tabs> --controls <your-controls> --screens <your-screens> --out <local_game_folder>
 
+## Install or revert the optional skin
+
 Copy the resulting seven files to packages/mcm/assets/local_game in your own
 installation. If the optional files are absent or unavailable, the MCM retains
 the existing OFL/system font and procedural art fallback. Only bounded reads
 occur at initialization; four RGBA canvases upload once and are reused.
-The native settings widgets, including slanted tabs and switches, are not
-exposed as individual textures; existing custom geometry remains for those.
+The primary native settings screen uses game-owned widgets and does not need this skin. The compatibility renderer uses its existing geometry and optional local textures.
+
+To revert, close GTA and move the optional `assets/local_game` directory outside the package. Do not remove the bundled OFL font or change other mods. No personal conversion is needed for normal use or adapter development.

@@ -1,0 +1,8 @@
+{
+  "schema": "leonida.ini.v1",
+  "ini": "settings.ini",
+  "settings": [
+    { "section": "General", "key": "Enabled", "default": true },
+    { "section": "General", "key": "Intensity", "default": 50, "min": 0, "max": 100, "step": 5, "label_ru": "Интенсивность" }
+  ]
+}

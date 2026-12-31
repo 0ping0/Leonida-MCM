@@ -1,173 +1,98 @@
 <p align="center"><img src="source/brand/leonida-mcm-256.png" width="128" alt="Leonida MCM logo"></p>
 
-# Leonida MCM — 0.1.1
+# Leonida MCM — 0.1.2
 
 **An in-game Mod Configuration Menu for GTA VI, powered by VISE.**
 
-[Русский README](README_RU.md) · [Developer guide](examples/Leonida-MCM-Example/GETTING_STARTED.md) · [Protocol](source/PROTOCOL.md) · [License](LICENSE)
+[Русский README](README_RU.md) · [Developer guide](docs/DEVELOPER_GUIDE.md) · [Protocol](source/PROTOCOL.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-Leonida MCM gives participating mods a central, game-inspired settings screen
-accessible directly from the pause menu. This is a standalone MCM interface
-and framework, not a trainer, launcher or automatic editor of arbitrary mod
-configuration files. A mod author explicitly opts in through the public
-`mcm.v1` event protocol. The mod continues to own its settings and behavior.
+Leonida MCM gives explicitly participating mods one settings menu in Pause. It is not a trainer, launcher or arbitrary configuration-file editor. Authors can register settings through the existing `mcm.v1` event protocol or opt in to a small package-local INI declaration. The mod continues to own its behavior.
 
-## Features
-- One pause-menu entry, scrollable mod tabs and categorized controls: switches,
-  integer/decimal sliders, option lists, optional free keyboard bindings,
-  and controller profiles.
-- Explicit Apply and discard; scoped single-setting and current-tab reset.
-- Local pending-intent recovery for approved edits if the game closes before
-  VISE delivers a script tick. Session-only rows explicitly opt out. Optional restart-required confirmation.
-- English and Russian; native backdrop and prompt atlas where available,
-  with bundled OFL font/fallback visuals.
-- Read-only installed-mod inventory; unadapted mods do not get fake settings.
-- Annotated example package, minimal one-switch tutorial, protocol reference
-  and portable validation tests.
+## What's new in 0.1.2
 
-## Screenshots
+- Native game-style settings screen using the game's controls, navigation and footer actions through VISE. Up to 16 registered mods plus two internal pages; extra logical tabs have independent sections. An optional compatibility renderer remains for unsupported native UI or a host that cannot open the native key-capture modal.
+- Optional [mod series](source/SERIES.md): multiple mods share one horizontal tab with separate member sections, without sharing settings or saves.
+- [Declarative INI integration](source/DECLARATIVE_INI.md) for existing package-local scalar settings; event integration remains available for more advanced controls.
+- 13 manual MCM languages and **Auto** (game language). Existing English/Russian author-provided translations are supported; unprovided mod translations fall back to their base text. [Language reference](source/LANGUAGES.md).
+- Read-only installed-mod inventory with a clean native list, description and version in the right pane. Missing metadata stays Unknown.
+- Explicit Apply, discard and scoped resets. Approved event settings retain bounded interrupted-intent recovery; temporary rows opt out. Restart-required preferences get a notice. A single background GitHub release check provides an update or experimental-version HUD banner; no automatic download/install.
 
-Screenshots show the original 0.1.0 layout; 0.1.1 updates footer keyboard glyphs and version detection.
+## Requirements and verified compatibility
 
-**Installed mods.** Read-only inventory of detected mods. VISE package manifest versions take priority; standalone ASI/DLL file versions are read from standard PE VERSIONINFO (FileVersion, then ProductVersion). No execution, filename guesses, script parsing, or network calls. Unsupported/missing metadata remains Unknown. The inventory is bounded and updated on the existing background worker.
-
-![Installed mods inventory in Leonida MCM](docs/screenshots/installed-mods.png)
-
-**Configurable mod page.** Switches, sliders, option lists, a free keyboard binding and a controller profile, with explicit Apply and scoped resets.
-
-![Example mod settings, keyboard binding and controller profile](docs/screenshots/mod-settings.png)
-
-**Restart required.** If a mod setting needs a game restart, its developer can declare `requires_restart: true`. Leonida MCM automatically displays a clear prompt so the player knows to restart GTA VI.
-
-![Restart-required confirmation in Leonida MCM](docs/screenshots/restart-required.png)
-
-## Requirements
-
-- Windows x64, GTA VI build 1.0.2.1, and [VISE](https://github.com/letilav0/VISE) host ABI 1.11 (VISE 1.2.0 or newer).
-- Related project: [ViceHook](https://github.com/0x000NULL/vicehook). A separate ViceHook installation is not required for Leonida MCM.
-
-**In-game compatibility:** VODKA Launcher 0.9.2 and VISE 1.2.2 (feature-equivalent pre-release confirmed by the author). The public-version binary was rebuilt with the 0.1.1 version label and passed offline regression tests. Version 0.1.0 was tested with VISE 1.2.1.
-
-The MCM package does not contain the game, a runner, VISE or ViceHook.
+**Tested in GTA VI build 1.0.2.1, Windows x64, VISE 1.2.2 (host ABI 1.11).** Native UI, Apply, controller input, saved preferences across game restart and Auto detecting Russian were verified on the author's recovery baseline. The final in-game log confirmed nine logical tabs registered, the native key-capture modal, a captured binding, Apply and acknowledgment of all six Example preferences; the screenshot shows the binding in the description. Not every key combination, locale, adapter or runner has been game-tested. VISE 1.2.5 had a separate log-flood issue in that setup; compatibility with it or other host versions is not certified. Use VISE 1.2.2 for this release. The mod does not include GTA, VISE, ViceHook or a launcher; a separate ViceHook installation is not needed by MCM.
 
 ## Install / update
 
-Use the installable Win64 release archive, not GitHub's automatic source archive.
-With the game closed, copy only the `packages/mcm` directory into the VISE
-root's `packages` directory (the VISE root contains `vise_core.dll`).
-The resulting path is `<VISE root>/packages/mcm/plugins/MCM.asi`.
-Launch the game, open Pause and choose **Leonida MCM**.
+1. Close GTA completely. Use the installable Win64 archive, not GitHub's automatic source archive.
+2. Back up the existing `packages/mcm` **outside** the VISE packages directory. Replace that package with `packages/mcm` from the archive. Keep other packages, VISE mod-storage files, saves and `%LOCALAPPDATA%/LeonidaMCM`. If you created optional `assets/local_game` files, keep them separately and restore only if needed.
+3. The plugin path is `<VISE root>/packages/mcm/plugins/MCM.asi`. Launch GTA, open Pause and select **Leonida MCM**. The native screen header is the game's stock Settings title by design. Only one Pause entry is registered; its display name changes on a subsequent game restart, not by moving the row.
+4. Older private probes and duplicate MCM packages must be removed from `packages` before launch. A clean reinstall of VISE is not necessary. To uninstall, close GTA and remove only `packages/mcm`.
 
-From 0.1.0 or a prior test build, copy with replacement (same installed paths); no clean install needed. Keep VISE mod-storage files and
-`%LOCALAPPDATA%/LeonidaMCM`. An optional local-only skin is not required;
-preserve its `assets/local_game` folder if you prepared one yourself.
-Uninstall by removing `packages/mcm` with the game closed. Do not delete
-other mod packages, settings or story saves.
-
-The optional **Leonida MCM Example** is in
-`examples/Leonida-MCM-Example/packages/leonida_mcm_example`. Copy it to
-`packages` only if you want to test the controls or develop a mod.
+Optional: install `examples/Leonida-MCM-Example/packages/leonida_mcm_example` separately for developer testing. It is not needed for normal use. The example uses its own settings and does not change gameplay.
 
 ## Controls
 
-| Action | Controller | Keyboard |
-|---|---|---|
-| Change mod tab | LB / RB | Q / E |
-| Select row / change value | D-pad | Arrow keys |
-| Toggle switch / capture keyboard binding | A | Enter |
-| Apply all drafts | X (tap) | X (tap) |
-| Reset selected value | X (hold) | X (hold) |
-| Reset current mod tab | Y (hold) | Y (hold) |
-| Back / discard unapplied drafts | B (tap) | Esc / Backspace |
-| Clear keyboard binding during capture | — | Delete |
+Use the **game's displayed input hints** with your actual keyboard/controller mappings. On the tested keyboard the tabs use Tab/Q and Apply uses Space; on controller, bumpers change tabs and the game displays the action button. In the native settings screen:
 
-Controller input uses the host/runner's XInput mapping; individual controller
-and runner combinations may differ. Exit the **pause menu** after Apply so
-VISE's script ticks resume and the mods receive their settings. A restart
-notice identifies settings whose runtime effect needs a game restart.
+| Action | Behavior |
+|---|---|
+| Move / change value | Game's normal settings navigation |
+| Apply | Short press of the native Apply action; all approved drafts are queued |
+| Reset selected value | Hold the mapped Apply action for about 0.7 seconds (supported Space/X or controller west input); stages default only |
+| Reset settings | Stock group-reset action; only the focused mod's settings, including within a series |
+| Bind key | Select the native key action (circle), release the opening input and press a key/chord; Delete clears, Cancel abandons; Apply confirms. The assigned binding is shown in the right-hand description |
+| Back | Discard unapproved drafts and return |
 
-## For developers
+Installed Mods is read-only and has no Apply action. With a custom remap the actual native action still applies, but hold detection may be unavailable. If using the compatibility screen (for example when a native modal is unavailable), its own displayed controls apply: Q/E or LB/RB, X tap/hold, Y hold for a group confirmation and B/Esc to go back. Follow the actual hints, not these examples, if your bindings differ.
 
-Start with the [manual integration guide](examples/Leonida-MCM-Example/GETTING_STARTED.md)
-or the [minimal one-switch tutorial](examples/Leonida-MCM-Example/tutorial/minimal_adapter.luau).
-The full example shows all six setting types/use cases, validation, storage,
-acknowledgements, translations, key capture and startup recovery.
+After Apply, leave Pause and allow gameplay ticks to resume. A restart notice means a mod must activate that preference on the next launch. To switch MCM language, select it, Apply, leave Pause and reopen. Auto observes the game language without writing it; if the host cannot read it safely, the last detected language is retained for the session (English initially).
 
-Register a stable schema, respond to discover, verify each set request,
-acknowledge the actual canonical preference, and unregister on unload.
-Your mod remains independent and works without MCM. See [protocol reference](source/PROTOCOL.md).
+## Developer integration
 
-### Architecture
+Start with [the developer index](docs/DEVELOPER_GUIDE.md), [one-switch Luau tutorial](examples/Leonida-MCM-Example/tutorial/minimal_adapter.luau), or [INI declaration](source/DECLARATIVE_INI.md). The optional annotated Example 0.1.6 demonstrates persistent preferences, keybind negotiation, controller profiles and restart recovery through a visible, non-gameplay HUD. Use the existing protocol schema, validate every SET, acknowledge actual canonical values and unregister on unload. Mods remain functional without MCM.
 
-MCM is hybrid by design: a portable C++20 core owns registration, validation,
-navigation and request/acknowledgement state; the Win64 VISE adapter supplies
-pause entry, rendering, input ownership and event transport. It uses its own
-scrollable tabs instead of VISE's native eight-tab settings-page layout
-(16 registered mods / 128 total configurable and informational rows).
-No new game hooks or custom game loader are installed. Game script callbacks
-are delivered only on a safe VISE script tick; MCM does not force the game to
-run while paused or change another mod's settings files directly.
+The portable C++20 core is separate from the Win64 bridge. The latter uses documented VISE registration/events and signature-checked, scoped native settings hooks to extend logical navigation and reuse the stock Apply action. It does not patch VISE on disk, replace the game or ship a loader. Incompatible hooks or unsupported controls can select its compatibility screen. Advanced native behavior is internal, not an adapter API. See [Core API](source/CORE_API.md), [UI architecture](docs/UI_REFERENCE_DEV.md) and [Persistence](source/PERSISTENCE_CHECK.md).
 
 ## Build and tests
 
-The source is in `source/`. Win64 plugin built with LLVM-MinGW
-20261215 UCRT x86-64:
+Source is in `source/`. The release binary was built with LLVM-MinGW 20261215 UCRT x86-64:
+
 ```sh
 cd source
-x86_64-w64-mingw32-clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iinclude -shared -static src/pause_overlay.cpp -lshell32 -luser32 -o MCM.asi
+x86_64-w64-mingw32-clang++ -std=c++20 -fms-extensions -O2 -shared -static -DWIN32_LEAN_AND_MEAN -DNOMINMAX -Iinclude src/pause_overlay.cpp -lshell32 -luser32 -lwinhttp -o MCM.asi
 ```
-To assemble the installable package manually, stage MCM.asi under
-`packages/mcm/plugins`, `source/vise.mod.json` under `packages/mcm`, and
-the two files in `source/assets` under `packages/mcm/assets`.
-There is intentionally no ready-to-install root packages directory in this source repository.
-For CMake:
+
+Alternatively, from the repository/archive root:
+
 ```sh
 cmake -S source -B build -DBUILD_TESTING=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix dist
 ```
-The install step generates `dist/packages/mcm` on a Windows plugin build.
-Portable Linux checks: configure with `-DMCM_BUILD_PLUGIN=OFF`.
-The optional Example tests use the Luau command-line VM (0.748):
+
+Use `-DMCM_BUILD_PLUGIN=OFF` for portable non-Windows tests. Installation creates `dist/packages/mcm` on a Windows plugin build. The ten portable regressions and selected AddressSanitizer/UndefinedBehaviorSanitizer checks passed; these are not substitutes for game tests. Run the optional Example's mock tests using the Luau VM:
+
 ```sh
 python3 examples/Leonida-MCM-Example/tests/test_example.py /path/to/luau
 python3 examples/Leonida-MCM-Example/tests/test_minimal.py /path/to/luau
+python3 examples/Leonida-MCM-Example/tests/test_visual.py /path/to/luau
 ```
 
-This is a **0.x release**. Report bugs with the relevant
-VISE version, game build, controller/keyboard, steps and a sanitized vise.log.
-Back up your configs/saves before changing your mod setup.
+## Screenshots and troubleshooting
 
-## License and credits
+**Installed mods.** Read-only list; the selected mod's description and version are on the right.
 
-Original MCM code is MIT. See [LICENSE](LICENSE) and
-[third-party notices](THIRD_PARTY.md) for SDK, JSON, font and static-runtime
-licenses. Thanks to VISE contributors and the modding community.
-No game files, extracted Rockstar artwork/fonts, or private player resources
-are distributed. Not affiliated with Rockstar Games, Take-Two or VISE.
+![Native installed-mods inventory](docs/screenshots/installed-mods.png)
 
-### Installed-version checks (0.1.1)
-The VISE 1.2.2 [package contract](https://github.com/letilav0/VISE/blob/v1.2.2/docs/modding-guide.md)
-specifies the optional free-form manifest version; flat scripts have no such
-field. The fixed version resource format follows Microsoft's
-[PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
-and [VS_FIXEDFILEINFO](https://learn.microsoft.com/en-us/windows/win32/api/verrsrc/ns-verrsrc-vs_fixedfileinfo).
-The metadata reader rejects malformed and conflicting resources and reads at
-most 64 KiB from each candidate PE (file cap 128 MiB). No additional disk
-roots or network operations are used. Standard numeric versions may differ
-from a mod author's marketing/release tag. A missing resource never yields a
-guessed version. The background inventory keeps its existing 15-second scan
-interval, 512 candidates/128 rows; the game render callback does no disk I/O.
+**Example settings.** Native switch, sliders, option lists, and keyboard-binding action; the configured key is shown in the right-hand description.
 
-For a real-resource fixture test with LLVM-MinGW, in addition to the portable
-synthetic fixture and render tests:
+![Native Leonida MCM Example settings](docs/screenshots/mod-settings.png)
 
-```sh
-x86_64-w64-mingw32-windres source/tests/version_fixture.rc -O coff -o version_fixture.o
-x86_64-w64-mingw32-clang++ -shared -static source/tests/version_fixture.cpp version_fixture.o -o version_fixture.asi
-g++ -std=c++20 -O1 -UNDEBUG -I source/include source/tests/pause_overlay_test.cpp -pthread -o pause_test
-./pause_test version_fixture.asi
-```
+Restart-required settings display a status note below the native menu after Apply, rather than a separate full-screen window. The compatibility renderer may still use its confirmation alert.
 
-The generated fixture is test-only and does not ship in the mod package.
+If a tab is missing, verify adaptation, VISE version and the log. If an incompatible UI opens or errors repeat, close GTA and restore the backed-up package. Include a sanitized `vise.log`, game/VISE version, input device and reproduction steps in a bug report. Avoid sharing saves or private paths. For details see [Persistence and testing](source/PERSISTENCE_CHECK.md).
+
+## License
+
+MCM code is MIT. [Third-party notices](THIRD_PARTY.md) cover SDK, JSON, OFL font and static runtime. No game files, extracted Rockstar artwork/fonts, saves or private local skin are distributed. Not affiliated with Rockstar Games, Take-Two or VISE.

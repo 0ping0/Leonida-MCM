@@ -40,7 +40,61 @@ static int32_t VISE_CALL paint_canvas(void*,uint32_t id,float,float,float w,floa
 }
 static void VISE_CALL destroy_canvas(void*,uint32_t id){assert(canvas_sizes.erase(id)==1);++destroyed;}
 
+static int atlas_draw_calls=0;
+static int VISE_CALL game_glyph(void*,float,float,float w,float h,float u0,float v0,float u1,float v1,float,float,float,float){assert(w>0&&h>0&&u0>=0&&v0>=0&&u1<=1&&v1<=1);++atlas_draw_calls;return 1;}
 int main(int argc,char** argv){
+    // Native glyph rendering uses only validated atlas bounds and full-string
+    // coverage. Incomplete Russian coverage falls back as an entire line.
+    const vise_gameui_glyph glyphs[]={{32,0,0,0,0,0,8},{65,1,1,12,22,0,13},{66,15,1,12,22,0,13}};
+    vise_gameui_atlas_font font{"plain",30,34,27,7,2,6,20,3,glyphs};
+    vise_gameui_atlas atlas{};atlas.width=128;atlas.height=128;atlas.font_count=1;atlas.fonts=&font;
+    VisualAssets real_font;real_font.atlas=&atlas;real_font.bridge.size=sizeof(real_font.bridge);real_font.bridge.draw_game_atlas=game_glyph;
+    auto line=real_font.game_line("A B",30,0);assert(line&&line->count==3&&line->width==34);assert(!real_font.game_line("А",30,0));
+    assert(real_font.text("A B",30,10,10,1,1,1,VISE_TEXT_ALIGN_LEFT,1,0)&&atlas_draw_calls==2);
+    auto selected_mask=selected_row_mask();assert(selected_mask.size()==row_mask_w*row_mask_h*4);
+    auto row_alpha=[&](unsigned x,unsigned y){return selected_mask[(y*row_mask_w+x)*4+3];};
+    assert(row_alpha(10,30)>row_alpha(240,30)&&row_alpha(240,30)>row_alpha(470,30));
+    assert(row_alpha(280,5)>row_alpha(280,58));
+    Adapter reset_dialog;reset_dialog.f.tab=0;reset_dialog.f.session.set_language(Language::Russian);reset_dialog.f.saved_language=Language::Russian;
+    auto prompt_now=Clock::now();reset_dialog.request_group_reset(prompt_now);assert(reset_dialog.f.group_reset_prompt);
+    reset_dialog.resolve_group_reset(false);assert(!reset_dialog.f.group_reset_prompt&&reset_dialog.f.session.language()==Language::Russian);
+    reset_dialog.request_group_reset(prompt_now);assert(reset_dialog.f.group_reset_prompt);reset_dialog.f.tab=1;
+    reset_dialog.resolve_group_reset(true);assert(reset_dialog.f.session.language()==Language::Russian); // target changed: no write
+    Front transition;transition.session.set_language(Language::Russian);Motion transition_motion;
+    transition_motion.frame(0,0,prompt_now);transition_motion.y=32;transition_motion.capture_old(transition);transition.navigate(Nav::NextTab);
+    transition_motion.frame(1,0,prompt_now+std::chrono::milliseconds(20));assert(transition_motion.outgoing&&transition_motion.outgoing->tab==0&&transition_motion.outgoing_scroll==32);
+
+    assert(release_version("v0.1.2")==ReleaseVersion({0,1,2}));
+    for(auto invalid:{"v0.01.2","v0.1.2-rc.1","0.1","1.0.0.0","1..0","-1.0.0","1000000.1.0","V1.0.0","0.1.2+build"})assert(!release_version(invalid));
+    auto response=[](std::string tag,bool draft=false,bool pre=false){return J{{"tag_name",tag},{"draft",draft},{"prerelease",pre}}.dump();};
+    assert(!published_release(response("v1.0.0",true))&&!published_release(response("v1.0.0",false,true)));
+    assert(!published_release("{}")&&!published_release("not JSON")&&!published_release(std::string(256*1024+1,'x')));
+    assert(published_release(response("v0.1.10"))==ReleaseVersion({0,1,10}));
+    auto encode=[](ReleaseVersion v){return pack_release(v)+1;};
+    assert(release_state(0)==ReleaseState::Unknown);
+    assert(release_state(encode({0,0,0}))==ReleaseState::Experimental);
+    assert(release_state(encode({0,1,1}))==ReleaseState::Experimental);
+    assert(release_state(encode({0,1,2}))==ReleaseState::Current);
+    assert(release_state(encode({0,1,10}))==ReleaseState::UpdateAvailable);
+    assert(release_state(encode({1,0,0}))==ReleaseState::UpdateAvailable);
+    assert(release_text(pack_release({999999,100,2}))=="999999.100.2");
+    auto nt=Clock::now();
+    auto check=[&](uint64_t value,Language language,std::string_view title,std::string_view body){
+        Adapter notice;notice.update_notice.result=std::make_shared<std::atomic<uint64_t>>(value);notice.update_notice.started=true;notice.f.session.set_language(language);
+        vise_draw_api_v1 hud_draw{};hud_draw.size=sizeof hud_draw;hud_draw.viewport_width=1920;hud_draw.viewport_height=1080;hud_draw.draw_rect=rect;hud_draw.draw_text=txt;
+        for(int sec=0;sec<8;++sec)notice.notify_update(nt+std::chrono::seconds(sec));assert(notice.update_notice.title.empty());
+        notice.notify_update(nt+std::chrono::seconds(8));assert(notice.update_notice.title==title&&notice.update_notice.body==body);
+        drawn_text.clear();capture_text=true;notice.active=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(8));assert(drawn_text.empty());notice.active=false;
+        notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(8));capture_text=false;
+        if(title.empty())assert(drawn_text.empty());else assert(drawn_text.size()==2&&drawn_text[0]==title&&drawn_text[1]==body);
+        notice.notify_update(nt+std::chrono::seconds(20));drawn_text.clear();capture_text=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(20));capture_text=false;assert(drawn_text.empty());
+        notice.update_notice.reset();assert(!notice.update_notice.pending());
+    };
+    check(encode({0,2,0}),Language::English,"Leonida MCM v0.2.0","Update available on GitHub.");
+    check(encode({0,1,1}),Language::Russian,"Leonida MCM v0.1.2","Экспериментальная версия.");
+    check(encode({0,1,1}),Language::English,"Leonida MCM v0.1.2","Experimental version.");
+    check(encode({0,1,2}),Language::Russian,"","");check(0,Language::Russian,"","");check(ReleaseCheckFailed,Language::Russian,"","");
+    UpdateNotice gap;assert(!gap.ready(nt));assert(!gap.ready(nt+std::chrono::seconds(10))); // loading or paused: reset timer
     assert(keybind_name(0x361,Language::English)=="Ctrl+Shift+Num 1");
     assert(keybind_name(0x175,Language::Russian)=="Ctrl+F6");
     assert(keybind_code(0)&&keybind_code(0x41)&&!keybind_code(0x1b)&&!keybind_code(0x2e)&&!keybind_code(0x400));
@@ -295,6 +349,16 @@ int main(int argc,char** argv){
     assert(!rp.sample(false,true,false,now+std::chrono::milliseconds(790))&&!rp.owns(false));
     Adapter a;vise_host_api_v1 h{};h.set_pause_page_active=own;h.return_to_pause_entry=back;h.register_pause_entry=register_row;h.unregister_pause_entry=unregister_row;a.h=&h;a.started=true;
     auto langdir=std::filesystem::temp_directory_path()/("mcm_lang_test_"+std::to_string(Clock::now().time_since_epoch().count()));a.dir=langdir;
+    // Confirm group reset through the actual owner prompt; cancellation and
+    // neutral drain do not persist a value or expose a second action.
+    Adapter group;group.dir=langdir/"group-reset";group.f.saved_language=Language::Russian;group.f.session.set_language(Language::Russian);
+    std::filesystem::create_directories(group.dir);assert(save_language(group.dir,Language::Russian));auto group_time=Clock::now();group.request_group_reset(group_time);
+    assert(group.f.group_reset_prompt&&load_language(group.dir)==Language::Russian);
+    assert(!group.group_prompt.sample(true,false,true,group_time+std::chrono::milliseconds(100)));
+    assert(!group.group_prompt.sample(true,true,false,group_time+std::chrono::seconds(1))&&group.group_prompt.armed);
+    assert(group.group_prompt.sample(true,false,true,group_time+std::chrono::seconds(1)+std::chrono::milliseconds(20)));
+    group.resolve_group_reset(true);assert(!group.f.group_reset_prompt&&load_language(group.dir)==Language::English&&group.group_prompt.draining);
+
     vise_handle_t handle{1,1};assert(Adapter::select(&a,handle)==1&&!a.active);
     Adapter::render(&a,&d);assert(a.draw_ready);
     assert(Adapter::select(&a,handle)==1&&a.active&&owns==1);
@@ -343,7 +407,7 @@ int main(int argc,char** argv){
     fs::create_directories(invroot/"mods");fs::create_directories(invroot/"scripts");
     auto write_text=[](const fs::path& path,const std::string& data){std::ofstream w(path,std::ios::binary);w.write(data.data(),static_cast<std::streamsize>(data.size()));assert(w.good());};
     auto manifest=[](std::string id,std::string version){return J{{"schema","vise.mod.v1"},{"id",id},{"name",id},{"version",version}};};
-    auto inv_alpha=manifest("alpha","2.7-beta");inv_alpha["plugins"]={"plugins/shadow.asi"};
+    auto inv_alpha=manifest("alpha","2.7-beta");inv_alpha["plugins"]={"plugins/shadow.asi"};inv_alpha["description"]="Author description";inv_alpha["description_ru"]="Описание автора";
     write_text(invroot/"packages/alpha/vise.mod.json",inv_alpha.dump());
     write_text(invroot/"packages/.disabled/alpha/vise.mod.json",manifest("alpha","0.1").dump());
     // Minimal PE64 with true standard version resource, not a byte-string guess.
@@ -377,6 +441,8 @@ int main(int argc,char** argv){
     }
     auto scanned=inventory(invroot/"packages",invroot);
     assert(scanned.available&&!scanned.partial&&scanned.entries.size()==5);
+    auto description=std::find_if(scanned.entries.begin(),scanned.entries.end(),[](const auto& e){return e.id=="alpha";});
+    assert(description!=scanned.entries.end()&&description->description=="Author description"&&description->description_ru=="Описание автора");
     auto has=[&](std::string_view name,std::string_view version){
         return std::count_if(scanned.entries.begin(),scanned.entries.end(),[&](const auto& e){return e.name==name&&e.version==version&&!e.disabled;})==1;
     };
@@ -442,12 +508,49 @@ int main(int argc,char** argv){
     assert(Adapter::command(&a,handle,&cmd)==1&&a.active&&!a.f.capture.active()&&!a.f.dirty());
     a.close(handle,true);assert(!a.active);
     a.pause=handle;a.pause_language=Language::English;a.refreshing_pause=true;
-    a.refresh_pause_label(Language::Russian);assert(a.pause.id&&a.pause_language==Language::Russian&&adds==1&&removes==1&&!a.refreshing_pause);
-    a.refreshing_pause=true;a.refresh_pause_label(Language::English);assert(a.pause_language==Language::English&&adds==2&&removes==2);
-    fail_ru=true;a.refreshing_pause=true;a.refresh_pause_label(Language::Russian);
-    assert(a.pause.id&&a.pause_language==Language::English&&adds==4&&removes==3&&!a.refreshing_pause);
-    fail_remove=true;a.refreshing_pause=true;auto prev=a.pause.id;a.refresh_pause_label(Language::Russian);
-    assert(a.pause.id==prev&&removes==4&&adds==4&&!a.refreshing_pause);
+    const auto initial_adds=adds,initial_removes=removes;
+    for(auto locale:{Language::Russian,Language::French,Language::Japanese,Language::English}){
+        a.refreshing_pause=true;a.refresh_pause_label(locale);
+        assert(a.pause.id==handle.id&&a.pause_language==locale&&adds==initial_adds&&removes==initial_removes&&!a.refreshing_pause);
+    }
+    // Existing EN/RU tokens survive and every new setting round-trips,
+    // including the seven-byte Chinese tags and the separate Auto preference.
+    for(int i=0;i<LanguageCount;++i){
+        auto locale=Language(i);
+        assert(save_language(langdir,locale)&&load_language(langdir)==locale);
+    }
+    assert(save_language(langdir,Language::English));
+    assert(!save_language(langdir,Language(999))&&load_language(langdir)==Language::English);
+    assert(game_language_from_hash(language_hash("ru"))==Language::Russian);
+    assert(game_language_from_hash(language_hash("zh-tw"))==Language::ChineseTraditional);
+    assert(game_language_from_hash(language_hash("es-419"))==Language::SpanishLatinAmerican);
+    assert(!game_language_from_hash(0x12345678));
+    detected_game_language.store(Language::Japanese);
+    assert(effective_language(Language::Auto)==Language::Japanese);
+    assert(tr(Language::Auto,"Language","Язык")==tr(Language::Japanese,"Language","Язык"));
+    assert(tr(Language::French,"Language","Язык")!="Language");
+    detected_game_language.store(Language::English);
+    struct GameLocaleMock {uint32_t raw;unsigned calls;bool fault=false;};
+    GameLocaleMock locale_mock{language_hash("fr"),0};vise_host_api_v1 locale_host{};
+    locale_host.ctx=&locale_mock;
+    locale_host.resolve_native_name=[](void*,vise_str_view_t name,uint64_t* hash)->vise_status_t{
+        assert(std::string_view(name.data,name.len)=="LOCALIZATION::GET_CURRENT_LANGUAGE");*hash=0x397CA033246E825AULL;return VISE_OK;};
+    locale_host.invoke_native=[](void* c,uint64_t hash,vise_native_ctx_v1* call)->vise_status_t{
+        assert(hash==0x397CA033246E825AULL&&call->arg_count==0&&call->size==sizeof(*call));
+        auto& m=*static_cast<GameLocaleMock*>(c);++m.calls;if(m.fault)return VISE_ERR_INTERNAL;call->returns[0]=m.raw;call->return_count=1;return VISE_OK;};
+    Adapter auto_lang;auto_lang.h=&locale_host;auto_lang.f.saved_language=Language::Auto;
+    auto_lang.f.session.set_language(Language::Auto);
+    auto now_language=Clock::now();auto_lang.f.saved_language=Language::Russian;auto_lang.observe_game_language(now_language);assert(locale_mock.calls==0);auto_lang.f.saved_language=Language::Auto;auto_lang.observe_game_language(now_language);
+    assert(effective_language(Language::Auto)==Language::French&&auto_lang.f.session.language()==Language::Auto&&locale_mock.calls==1);
+    auto_lang.observe_game_language(now_language+std::chrono::milliseconds(100));assert(locale_mock.calls==1);
+    locale_mock.raw=language_hash("ja");auto_lang.observe_game_language(now_language+std::chrono::seconds(4));
+    assert(effective_language(Language::Auto)==Language::Japanese&&locale_mock.calls==2);
+    locale_mock.raw=0xDEADBEEF;auto_lang.observe_game_language(now_language+std::chrono::seconds(8));
+    assert(effective_language(Language::Auto)==Language::Japanese&&locale_mock.calls==3);
+    locale_mock.fault=true;auto_lang.observe_game_language(now_language+std::chrono::seconds(12));
+    assert(auto_lang.language_probe_failed&&locale_mock.calls==4);
+    auto_lang.observe_game_language(now_language+std::chrono::seconds(20));assert(locale_mock.calls==4);
+    auto_lang.h=nullptr;detected_game_language.store(Language::English);
     d.push_clip_rect=pushclip;d.pop_clip_rect=popclip;Motion spatial;
     for(size_t i=0;i<14;++i){Renderer(d,nullptr,&spatial).draw(f);assert(clips==0);f.navigate(Nav::NextTab);}
 

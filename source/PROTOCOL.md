@@ -1,144 +1,117 @@
-# Leonida MCM event protocol v1
+# MCM event protocol v1
 
-The transport is VISE's documented event bus (vise.events.on/emit in Luau; subscribe_event/emit_event for native plugins), **not** shared files, game memory or global variables. Core and adapters are independent packages. Use stable IDs (ideally vise.mod.id), opt in by publishing a schema, and remain functional if MCM is absent. Native plugins should use the existing host event API. Each adapter owns its settings, persistence, runtime safety checks, and defaults. The core never applies a game effect itself.
+[Русский](PROTOCOL_RU.md) · [Quick start](../examples/Leonida-MCM-Example/GETTING_STARTED.md) · [Native adapter](../docs/NATIVE_ADAPTER.md) · [Core API](CORE_API.md)
 
-## Events (exact names and payload)
+## Contract
 
-| Topic | Sender | JSON payload |
+Use VISE's local event bus: Luau `vise.events.on/emit` or native host `subscribe_event/emit_event`. An adapter describes its settings; MCM creates the controls and sends only approved assignments. The adapter owns storage, validation, defaults, input and runtime effects. Keep the mod functional if MCM is absent. Never use the bus as authentication or execute commands received through it.
+
+## Events and order
+
+| Topic | Sender → recipient | JSON payload (required fields unless stated) |
 | --- | --- | --- |
-| mcm.v1.discover | MCM | {} |
-| mcm.v1.register | Adapter | {"mod_id":"my_mod","title":"My Mod","version":"1.0","settings":[...]} |
-| mcm.v1.unregister | Adapter | {"mod_id":"my_mod"} |
-| mcm.v1.set | MCM | {"mod_id":"my_mod","id":"enabled","value":true,"request_id":123} |
-| mcm.v1.state | Adapter | {"mod_id":"my_mod","id":"enabled","value":true,"request_id":123,"ok":true,"reason":""} |
+| `mcm.v1.discover` | MCM → adapters | `{}` or `{"keybind":true}` |
+| `mcm.v1.register` | Adapter → MCM | `{"mod_id":"my_mod","title":"My Mod","version":"1.0","settings":[...]}` |
+| `mcm.v1.capabilities` | MCM → specific adapter | `{"mod_id":"my_mod","keybind":true}` (optional negotiation) |
+| `mcm.v1.set` | MCM → adapter | `{"mod_id":"my_mod","id":"enabled","value":true,"request_id":123}` |
+| `mcm.v1.state` | Adapter → MCM | `{"mod_id":"my_mod","id":"enabled","value":true,"request_id":123,"ok":true}` |
+| `mcm.v1.unregister` | Adapter → MCM | `{"mod_id":"my_mod"}` |
 
-Register on initialization **and every discover**. Send unregister on unload; stale modules are also removed if they fail to answer discovery. Discovery starts on the first script tick and repeats every 30 seconds; responses have 120 script callbacks to arrive. The custom screen refreshes its validated schema without changing the game's native settings page.
+1. Load your settings, subscribe to SET/DISCOVER (and CAPABILITIES if using free keys), then register. Register again every DISCOVER; unregister on unload. Discovery runs on the first script tick and every 30 seconds; adapters have 120 script callbacks to respond before stale registrations are removed.
+2. The user edits a draft in Pause. The game-displayed Apply action approves it; holding the supported mapped action stages a single-row default. Group reset stages only the selected mod, even in a series. Back discards unapproved drafts. Resets become SET assignments only after Apply. In the compatibility renderer follow its displayed controls. VISE script ticks can stop while Pause is open.
+3. Validate every SET: correct mod ID, setting ID, positive integer request ID ≤ 2^53−1, exact type, bounds, lifecycle/availability. Apply or persist safely, then return STATE with matching request ID and **canonical actual value**. `ok=false` with the actual retained value and optional `reason`/`reason_ru` when rejected. Never ACK a rejected write as success.
+4. MCM tracks one outstanding request per row, retaining only the latest queued additional edit. Nonmatching or late ACKs are ignored. After 180 callbacks with no reply it reverts to last confirmed value and schedules discovery; it does not automatically retry SET. To report an external change, send STATE without `request_id` (when no request is pending) or re-register the same schema with updated values.
 
-A setting has id, label, kind, current value, explicit default, optional help and section (defaults to General).
+SET is an idempotent assignment, not an action, reward, money transfer or game-save edit. Resets across rows may partially succeed if one adapter rejects; they are not transactions. Never infer settings from arbitrary files.
 
-### Optional localization (v1 transport)
-
-The registration may add title_ru at module level and label_ru, help_ru, section_ru on each setting row. List rows may add options_ru with the exact same length/order as options. The original fields are the English/fallback schema. One language is sufficient: put the supplied language into the required plain-string base fields (title, label, and options for lists), not only into _ru fields. Missing mandatory base fields reject the registration; MCM does not auto-translate. The protocol expects plain strings, not nested localization objects. Do not change IDs, ordering, values or setting semantics when translating. Missing/invalid translations fall back individually to the original field; invalid/mismatched options_ru falls back to the entire original list. Sections are grouped by canonical section, then translated. Old clients and adapters remain compatible, and no language is transmitted to adapter code. On rejection optional reason_ru can be added to mcm.v1.state; otherwise Russian UI shows a generic localized reason while the original adapter diagnostic is logged. Keep translated fields under the same byte limits and the full event under the host's data/size cap. MCM's internal language list is not an adapter row and cannot emit mcm.v1.set.
-
-- kind="bool" requires true/false.
-- kind="int" requires signed integer min,max,step and integer value,default within the range and on the grid (the max endpoint is permitted). Range ±1e9.
-- kind="float" requires finite numeric min,max,step and value,default within the range. Range ±1e6. Native rows hold binary32; adapter should use tolerances or canonicalization where needed.
-- kind="list" requires options (array of text labels), with **zero-based integer** value and default. Example 0 is first option. No actions, filenames, commands or raw callback code may enter the schema.
-- Empty settings=[] or {} is accepted for a connected mod with no configurable settings. In the public release these mods appear in the dedicated, vertical, read-only Installed mods tab instead of a separate mod tab. Leonida MCM uses its own scrollable tabs in a VISE-backed pause screen; it supports the portable core limits below, not the native eight-tab limit. Use the exact vise.mod.id to match package inventory. No settings values are inferred from disk.
-
-Validate every requested value, including exact target mod ID, setting ID/type and bounds, lifecycle/availability, and request ID (positive exactly representable integer ≤ 2^53−1). Apply/persist through the adapter's own mechanism only as permitted. Return a state event with the same request ID, **canonical actual current value**, boolean ok, optional concise reason on rejection. Do not assume the UI's requested value is saved. An unsuccessful write keeps the known actual value. To inform MCM of changes from elsewhere, send state without request_id (while no request is pending) or re-register the same schema with updated values. Don't respond to your own state.
-
-The hub retains at most one outstanding request per row, queues only the user's latest additional edit, ignores late/nonmatching acknowledgments, reverts to last confirmed value after 180 callbacks with no response, and never retries a failed request automatically. MCM sends ordinary set requests for approved edits and scoped resets. Each adapter validates its own independent preference, and a failure can leave a partly restored configuration. X tap applies drafts across tabs, X hold resets the selected setting, Y hold resets only the current mod tab, and B discards unapproved drafts. Use adapters only for safe, independent preferences, not irreversible operations or interdependent transactions. Adapter defaults must be sensible. Historical native-page builds scoped native reset callbacks separately.
-
-Limits: total 16 modules / 128 configurable+informational rows; max 16 settings and 4 sections per module. IDs ASCII letters/digits/period/underscore/hyphen, 1–64 bytes. Labels, title, section ≤96 UTF-8 bytes; help ≤240; version ≤64; options ≤12 each ≤64 bytes. No control characters. Keep one registration well below VISE's 32 KiB event length and 512 data-node Luau cap; no deeply nested structures. More than one mod using the same ID conflicts by design; adapters must choose unique IDs. All values are primitive JSON and adapter-owned. The event bus is local to trusted installed mods and is not an authentication/security boundary. Never treat it as a grant of privilege or execute arbitrary requests. MCM does not fetch files or publish anything.
-
-Minimal source template: examples/Leonida-MCM-Example/tutorial/minimal_adapter.luau. Complete opt-in runnable example: examples/Leonida-MCM-Example/packages/leonida_mcm_example (not installed by default). The example supports list presets on older hosts and negotiated keybind on supported hosts.
-
-## Optional free-key binding (additive v1)
-
-A supporting host emits `mcm.v1.discover` with `{"keybind":true}`.
-Only after observing this capability should an adapter expose `kind="keybind"`
-for a row. Older/native hosts emit an empty object, so retain a list/preset or
-omit the unsupported setting in that mode. The full optional example
-demonstrates both. The adapter owns storage, binding behavior and conflict
-checks; MCM only assigns a data value. No global input hook or new game input
-suppression is added.
-
-Value/default are integers: 0 = unbound; otherwise base Windows virtual key
-(VK 1..255) OR 0x100 for Ctrl, OR 0x200 for Shift. Only supported base codes
-are valid: 0x09,0x0D,0x20–0x28,0x2D,0x30–0x39,0x41–0x5A,0x60–0x6B,
-0x6D–0x6F,0x70–0x87,0xBA–0xC0,0xDB–0xDF,0xE2. Esc/Backspace cancel,
-Delete clears; Alt/Win and mouse/gamepad binding are not supported.
-Use the numeric base VK with VISE `vise.input.is_down(vk)`, require exact
-modifier state and a fresh release/press; do not infer input from menu labels.
-Use the same set/state acknowledgments as other rows. Existing list setting
-values stay zero-based and are never interpreted as a VK. The example
-migrates the former Ctrl+Shift+Num preset in memory and writes new bindings
-under a distinct storage key.
-
-### Late-loading adapters 
-Adapters may include top-level `"request_keybind":true` in their initial
-fallback `mcm.v1.register` payload. A host supporting free bindings responds
-on its next script tick with topic `mcm.v1.capabilities` and payload
-`{"mod_id":"requesting_mod","keybind":true}`. Subscribe to that topic before
-the initial registration, check the exact mod_id and boolean, then re-register
-with the keybind schema and request_keybind=false. Existing discovery remains
-supported; this targeted reply solves registration after the first discovery.
-The host deduplicates pending replies by mod ID; no new epoch, unrelated
-adapter settings, or retries are affected. Older hosts ignore the extra field.
-
-## Optional session-only setting (additive v1; MCM 0.1.1)
-
-Declare `"session_only": true` on a temporary assignment that must never
-be recovered after exit; absent or false preserves existing durable behavior.
-It is incompatible with `requires_restart` or `startup_recovery`. MCM still
-requires explicit Apply, delivers the ordinary SET after pause and expects
-the usual matching STATE acknowledgement. Session-only SET payloads carry
-`"session_only": true`; consumers should reject missing markers and any
-startup-recovery request, to fail closed on pre-0.1.1 hosts. The mod must not
-persist such settings itself. No durable intent is written or recovered,
-including legacy journal entries matching a now-session-only registered row.
-Mixed Apply is atomic with respect to the ordinary durable journal: if
-persistence fails, both kinds of drafts remain unapplied. This is not a
-general-purpose action event or a guarantee of restoration after game freeze.
-
-## Optional restart-required setting (additive v1)
-
-A setting may declare `"requires_restart": true` in its registration row.
-The optional field must be a JSON boolean; absent or false preserves existing
-behavior. Example:
+## Registration schema
 
 ```json
-{"id":"renderer_mode","label":"Renderer mode","kind":"list","options":["A","B"],"value":0,"default":0,"requires_restart":true}
+{
+  "mod_id": "my_mod",
+  "title": "My Mod",
+  "title_ru": "Мой мод",
+  "version": "1.0",
+  "settings": [
+    {"id":"enabled","label":"Enabled","label_ru":"Включено","kind":"bool","value":true,"default":false,"section":"General","section_ru":"Основное","help":"Enable the feature."},
+    {"id":"amount","label":"Amount","kind":"int","min":0,"max":10,"step":2,"value":4,"default":4},
+    {"id":"intensity","label":"Intensity","kind":"float","min":0,"max":1,"step":0.1,"value":0.5,"default":0.5},
+    {"id":"profile","label":"Profile","kind":"list","options":["Low","High"],"options_ru":["Низкий","Высокий"],"value":0,"default":0}
+  ]
+}
 ```
 
-For such a row the adapter **persists the selected preference** on an accepted
-set request; it must not reinitialize unsafe runtime systems. It should read
-the saved preference on the next game startup and use that value at runtime.
-The state ACK must contain the saved canonical preference, not the older
-runtime-effective value, and must report `ok=false` if saving failed.
-For durable persistence, do not acknowledge a merely queued write as saved.
-Storage and safe runtime effect remain the adapter's responsibility.
+| Field | Required? | Rule |
+| --- | --- | --- |
+| `mod_id`, `title`, `settings` | yes | Unique stable mod ID, base title, array of rows. Use actual manifest ID if packaged. |
+| `version` | recommended | Actual adapter version; empty is accepted, but keep a real version for schema/pending recovery. |
+| `id`, `label`, `kind`, `value`, `default` | yes, per row | Stable setting ID, base label, type, canonical current and factory value. |
+| `section`, `help` | no | Group (default `General`), right-side description. |
+| `title_ru`, `label_ru`, `section_ru`, `help_ru`, `options_ru` | no | Optional translations. |
+| `requires_restart`, `startup_recovery`, `session_only` | no | Boolean behavior flags; see below. |
+| `series` | no | Optional shared-tab metadata: stable namespaced ID and title. See [series](SERIES.md). |
 
-MCM marks a restart-required row in the description. Immediately after an
-explicit Apply/reset **has been durably journaled**, it displays one localized
-notice. This is a confirmation of the approved intent, not a claim that the
-paused adapter has executed. No notice for a draft, no-op, or failed journal
-write. A later successful ACK of the same approval does not repeat the notice;
-a rejected write retains the old value and reports its error.
+`settings: []` or an empty object `{}` is accepted for an adapter without configurable rows; it does not create a mod settings tab. Installed mods can be shown separately by read-only package/file inventory. Registration is not necessary for ordinary detected installed mods.
 
-VISE suspends script ticks in Pause. By default the prompt tells the player to
-return to gameplay so the mod can persist the preference before restarting.
-A mod may additionally declare `"startup_recovery": true` on a
-`requires_restart` row **only** when it can safely initialize the selected
-preference during its startup phase, before activating the relevant subsystem.
-For an interrupted approved request replayed on the next launch, MCM includes
-`"startup_recovery": true` in the matching set payload. That flag is never
-included in a normal same-session Apply. The adapter may reply
-`"applied_on_startup": true` only if it actually activated the recovered
-preference during safe startup initialization. The hub checks this against its
-matching pending recovery and supported schema before suppressing a redundant
-restart notice. If initialization already finished, persist the next-start
-preference and omit or set false on applied_on_startup; another restart is
-then genuinely required. Do not shut down or reinitialize active game systems
-merely because a request includes the flag.
+### Types
 
-For Example 0.1.5 the harmless demo theme can safely be recovered before the
-first demo input action, within 120 initial script ticks. Real mods should
-use their own explicitly bounded startup-initialization policy. The notice
-does not quit, launch, or restart the game automatically.
+| `kind` | Value/default | Extra fields / constraints |
+| --- | --- | --- |
+| `bool` | JSON `true`/`false` only | None. |
+| `int` | Whole number, ±1e9 | `min`, `max`, `step`: whole numbers; grid from min, max endpoint allowed. |
+| `float` | Finite number, ±1e6 | Finite `min`, `max`, `step`; values in range (not forced onto a grid by core). Use tolerance or canonicalize your own increments; native slider can use binary32. |
+| `list` | Zero-based whole-number index | Nonempty `options` array (max 12); index 0 is first. Controller profiles are lists. |
+| `keybind` | Whole-number VK encoding | Only after capability negotiation; no extra type fields. |
 
-### Interrupted approved requests 
-A preference `set` is an idempotent assignment, never an action, grant or
-transaction. Adapters must validate on every request and acknowledge their
-canonical value. Explicit approved edits may be kept in the user's MCM
-pending intent journal across a game exit that occurs before script ticks
-resume. On a subsequent launch, MCM sends the pending assignment only when
-the same adapter version and setting schema register with the expected
-previous value. A different current value is not overwritten; a value already
-equal to the requested value needs no request. The journal is not a second
-permanent settings store: matching ACK or terminal error retires the entry;
-adapters own storage and should not ACK rejected values. This does not certify
-asynchronous host file writes. Restart-required behavior remains per-setting. Immediate journal approval
-triggers a notice, and startup recovery suppresses a duplicate only if the
-adapter confirms actual startup activation.
+For both sliders `max > min`, `0 < step ≤ max−min`, and values/default in range. Float bounds must remain distinct and step positive when represented as binary32. Rejected schemas do not replace the last valid registration.
+
+### Localization
+
+Required `title`, `label`, and for lists `options` are plain strings/array of strings in the adapter's primary language, even for one-language mods. Do not provide only `_ru` keys or nested language objects. Optional invalid/missing translations fall back to base text; mismatched or invalid `options_ru` falls back as an entire array. Keep indices, IDs, canonical sections and semantics stable. MCM groups by canonical section, then localizes. On rejection `reason_ru` is optional; Russian UI otherwise shows a generic message, with the original reason logged. MCM 0.1.2 localizes its own interface in 13 languages plus Auto. For mod content, effective Russian uses valid `_ru` fields and other locales use the base text. MCM's internal language setting is not an adapter row and no language is transmitted to adapter code.
+
+### Limits (UTF-8 bytes unless stated)
+
+| Item | Maximum / requirement |
+| --- | --- |
+| Registered modules | 16; 128 total configurable + informational rows (empty registration counts as one). |
+| Rows and sections per mod | 16 rows, 4 distinct canonical sections. |
+| IDs | 1–64; ASCII A–Z, a–z, 0–9, `.`, `_`, `-`. |
+| Title, label, section | 96; nonempty. |
+| Help / version / option / rejection reason | 240 / 64 / 64 / 120, respectively. |
+| List options | 1–12; nonempty. |
+| Event payload | ≤32 KiB JSON object; max container depth 8; stay below VISE Luau 512 data-node cap. |
+
+No control characters. Keep payloads compact. All values are primitive JSON and adapter-owned. Duplicate IDs from different adapters conflict by design.
+
+## Behavior of approved changes
+
+| Flag | When to use |
+| --- | --- |
+| none | Normal preference. Validate, persist using your storage, apply when safe. |
+| `session_only:true` | Temporary assignment, never written to/replayed from MCM's durable journal. Adapter also must not persist it. |
+| `requires_restart:true` | Persist the selected next-start value; leave unsafe existing systems untouched. |
+| `startup_recovery:true` | Only together with `requires_restart:true`, and only if activation during safe initialization is implemented. |
+
+All flags must be JSON booleans. `session_only` cannot coexist with either restart flag. A session-only SET carries `"session_only":true`: reject missing marker (older hosts) and any startup-recovery request. Mixed Apply is atomic only with respect to the MCM journal: a failed durable journal write leaves all drafts unapproved. Legacy journal entries matching a now-session-only row are retired. This does not guarantee restoration after a freeze.
+
+For `requires_restart`, STATE must report the canonical selected/saved preference, not the older active runtime value. Report failure if storage rejects; do not claim a queued write has flushed. MCM reports restart required immediately after an explicitly changed restart-required preference is durably journaled, not after adapter execution. The native frontend displays a status note; the compatibility screen has a confirmation alert. No notice for a draft, no-op or journal-write failure. Later success ACK does not repeat it. Return to gameplay before restarting so VISE can deliver SET. MCM never restarts the game.
+
+### Interrupted Apply and startup recovery
+
+MCM may retain only explicitly approved durable intents across an interrupted game exit. A replay is eligible only when the same adapter version and setting schema register and the actual value equals the expected previous value. If already equal to requested value, no request is needed; if changed externally, do not overwrite it. Matching ACK or terminal error retires the intent. The journal is not a permanent mod settings store.
+
+For a recovered `startup_recovery` row, SET adds `"startup_recovery":true`; ordinary same-session Apply does not. Reply `"applied_on_startup":true` only after genuine safe startup activation. MCM suppresses a redundant restart notice only for the matching eligible recovery. If initialization already ended, save the next-start preference and omit/false `applied_on_startup`; another restart is required. Do not reinitialize an active subsystem just because this flag arrived. The harmless Example theme allows a bounded early window (120 initial script ticks before demo input); real mods need their own validated policy.
+
+## Free keyboard binding (optional)
+
+1. Start with a preset `list` (or omit the row). Publish `kind:"keybind"` only after MCM sends `discover {"keybind":true}`. Older hosts send `{}`.
+2. For adapters loading after the first DISCOVER: add top-level `"request_keybind":true` to the fallback registration and subscribe to CAPABILITIES before registering. A supporting host responds next script tick with `{"mod_id":"my_mod","keybind":true}`. Verify target/boolean, re-register free-key schema with request_keybind=false. Older hosts ignore this field. Requests are deduplicated by mod ID.
+3. `value`/`default` encode `0` = unbound, otherwise Windows VK low byte OR `0x100` Ctrl OR `0x200` Shift. Example Ctrl+Shift+Num1 = `0x361` (865). Allowed base keys: `0x09,0x0D,0x20–0x28,0x2D,0x30–0x39,0x41–0x5A,0x60–0x6B,0x6D–0x6F,0x70–0x87,0xBA–0xC0,0xDB–0xDF,0xE2`. Escape/Backspace cancel, Delete clears. Alt/Win, mouse and free gamepad capture are unsupported.
+4. Decode the low-byte VK for `vise.input.is_down(vk)` and check exact modifier state plus a fresh release/press; don't use the rendered label. Adapter owns binding, conflict checks and persistence. Legacy list index is not a VK; migrate separately as in Example. SET/STATE are unchanged.
+
+The 0.1.2 native capture uses an ACTION row and VISE alert: choosing a key only stages a draft, and explicit Apply emits the usual SET. A fallback renderer is available if the modal cannot open. No adapter changes are required.
+
+For a minimal runnable pattern see [one switch](../examples/Leonida-MCM-Example/tutorial/minimal_adapter.luau); the full annotated Example demonstrates the five control types, profile selection, restart and capability negotiation. No game hooks or global input suppression are necessary.
+
+## Optional series metadata (0.1.2)
+See [Mod series](SERIES.md). The optional series object affects only tab presentation; commands continue to target individual mod and setting IDs.
