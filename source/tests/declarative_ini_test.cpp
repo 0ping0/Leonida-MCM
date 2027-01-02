@@ -1,5 +1,5 @@
 #define MCM_PAUSE_TEST
-#include "../src/pause_overlay.cpp"
+#include "../pause_overlay.cpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm;
@@ -10,13 +10,14 @@ int main(){
     auto p=root/"packages"/"simple";fs::create_directories(p);
     auto write=[](auto file,auto txt){std::ofstream f(file,std::ios::binary);f<<txt;assert(f.good());};
     write(p/"vise.mod.json",R"({"schema":"vise.mod.v1","id":"simple","name":"Simple","version":"1.0"})");
-    const auto decl=R"({"schema":"leonida.ini.v1","ini":"settings.ini","series":{"id":"example.series","title":"Example Series"},"settings":[{"section":"General","key":"Enabled","default":true},{"section":"General","key":"Amount","default":5,"min":0,"max":10,"step":1},{"section":"Other","key":"Scale","default":1.0,"min":0.0,"max":2.0,"step":0.1}]})";
+    const auto decl=R"({"schema":"leonida.ini.v1","ini":"settings.ini","website":"https://github.com/owner/repo","series":{"id":"example.series","title":"Example Series"},"settings":[{"section":"General","key":"Enabled","default":true},{"section":"General","key":"Amount","default":5,"min":0,"max":10,"step":1},{"section":"Other","key":"Scale","default":1.0,"min":0.0,"max":2.0,"step":0.1}]})";
     auto file=p/"settings.ini";
     std::string first="; keep me\r\n[General]\r\nEnabled = 1 ; note\r\nAmount = 4\r\n[Other]\r\nScale=0.5\r\nUnrelated = 12\r\n";
     write(p/"mcm.json",decl);write(file,first);
     auto pkg=ini::load(p);assert(pkg);
     Session s;s.receive(Reg,pkg->registration.dump());s.select_page("simple");
     assert(s.state("Enabled")->schema.requires_restart);
+    assert(s.registered().at("simple").website=="https://github.com/owner/repo");
     assert(s.registered().at("simple").series&&s.registered().at("simple").series->id=="example.series");
     assert(s.edit("Enabled",false));auto commands=s.take_commands();assert(commands.size()==1);auto c=commands[0];
     assert(ini::apply(*pkg,c.id,c.data.at("value"),Clock::now()+std::chrono::seconds(3)));
@@ -28,10 +29,29 @@ int main(){
     assert(backup);
     assert(ini::apply(*pkg,"Amount",9,Clock::now()+std::chrono::seconds(3)));
     assert(ini::apply(*pkg,"Scale",1.3,Clock::now()+std::chrono::seconds(3)));
-    assert(!ini::apply(*pkg,"Amount",100,Clock::now()+std::chrono::seconds(3)));
-    assert(!ini::apply(*pkg,"Amount",5,Clock::now()-std::chrono::seconds(1)));
+    // A restart reloads the actual bytes rather than the in-memory registration.
+    auto restarted=ini::load(p);assert(restarted);
+    assert(restarted->registration["settings"][0]["value"]==false);
+    assert(restarted->registration["settings"][1]["value"]==9);
+    assert(restarted->registration["settings"][2]["value"]==1.3);
+    ini::ApplyDiagnostic failure;
+    assert(!ini::apply(*pkg,"Amount",100,Clock::now()+std::chrono::seconds(3),&failure));
+    assert(std::string_view(failure.stage)=="invalid-field-or-value");
+    assert(!ini::apply(*pkg,"Amount",5,Clock::now()-std::chrono::seconds(1),&failure));
+    assert(std::string_view(failure.stage)=="expired");
+#ifdef _WIN32
+    // A live writer must block MCM rather than make it drop the target guard.
+    auto before_lock=ini::read(file);assert(before_lock);
+    HANDLE adversary=CreateFileW(file.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+        nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    assert(adversary!=INVALID_HANDLE_VALUE);
+    assert(!ini::apply(*pkg,"Amount",5,Clock::now()+std::chrono::seconds(3),&failure));
+    CloseHandle(adversary);
+    assert(ini::read(file)==before_lock);
+#endif
     write(file,first+"; external edit\r\n");
-    assert(!ini::apply(*pkg,"Amount",5,Clock::now()+std::chrono::seconds(3)));
+    assert(!ini::apply(*pkg,"Amount",5,Clock::now()+std::chrono::seconds(3),&failure));
+    assert(std::string_view(failure.stage)=="external-change");
     assert(ini::read(file)==first+"; external edit\r\n");
     write(file,first+"[General]\r\nAmount=3\r\n");assert(!ini::load(p));
     write(file,first+"Amount=3\r\n"); // other section, not duplicate

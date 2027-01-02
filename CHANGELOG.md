@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.3
+
+- Compact version HUD notification (480 × 88 at 1080p) with a small gray, localized countdown inside the notification. Original 12-second lifetime and release-check behavior preserved.
+
+- Fix guarded Windows INI replacement using FileRenameInfoEx with POSIX replacement semantics, held verified destination and temporary handles, and stage/OS-code diagnostics on rejection. No unsafe fallback.
+- Use official VISE 1.3.0 native settings-close callback where supported, with size/version checks and legacy polling fallback. Preserve draft discard, Apply, and unload handling.
+- Discover supported simple INI switches in active packages with a unique safe top-level INI; no writes on discovery. Opt in per file using `packages/mcm/auto-ini.txt`. Explicit adapters take priority; no range inference or arbitrary/legacy flat config writes.
+- Use standard PE VERSIONINFO from the single declared native binary for packages missing manifest versions. Do not guess missing versions.
+- Optional `website` metadata for GitHub or VISE Mods. Open the author-provided project page only on a deliberate native row action or explicit compatibility Accept. Validate strict HTTPS page shapes; no automatic checks, downloads or browser opens.
+- Baseline game verification: Windows x64 / VISE 1.3.0, 11 logical tabs, event ACK for flat C++ and Luau, JSON INI write and actual reread after restart. Compact MCM notification and normal launch were subsequently confirmed in game; example HUD visibility under menu transitions is not separately confirmed.
+- Three standalone developer examples organized by VISE installation folder (Packages JSON/INI 0.1.1; Plugins C++ 0.1.1; Scripts Luau 0.1.7), including optional HUD heartbeat gating.
+- Consolidated guides in docs/, flattened source/ and three example source projects, and synchronized build/test paths. Runtime VISE layout unchanged. Updated player and developer documentation.
+
 ## 0.1.2
 
 - Primary native settings interface through VISE: game-rendered tabs, independent row sections for additional logical pages, sliders, toggles, lists and stock controls. Existing protocol safety limits remain 16 modules / 128 total configurable and informational adapter rows.

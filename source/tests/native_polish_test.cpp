@@ -1,4 +1,4 @@
-#include "../src/native_polish.hpp"
+#include "../native_polish.hpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm::native;

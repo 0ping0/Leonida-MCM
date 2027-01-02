@@ -1,4 +1,4 @@
-#include "../src/native_layout_plan.hpp"
+#include "../native_layout_plan.hpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm::native;

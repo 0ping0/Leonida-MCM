@@ -1,0 +1,30 @@
+{
+  "schema": "leonida.ini.v1",
+  "ini": "settings.ini",
+  "title_ru": "Пример JSON INI",
+  "settings": [
+    {
+      "section": "General", "section_ru": "Основные", "key": "Enabled",
+      "label": "Show HUD", "label_ru": "Показать HUD", "default": true,
+      "requires_restart": true,
+      "help": "Shows or hides the example HUD after restarting the game.",
+      "help_ru": "Показывает или скрывает учебный HUD после перезапуска игры."
+    },
+    {
+      "section": "General", "section_ru": "Основные", "key": "Count",
+      "label": "Filled tiles", "label_ru": "Заполненные плитки",
+      "default": 4, "min": 0, "max": 10, "step": 1,
+      "requires_restart": true,
+      "help": "Number of filled tiles in the example HUD after restart.",
+      "help_ru": "Количество заполненных плиток в учебном HUD после перезапуска."
+    },
+    {
+      "section": "General", "section_ru": "Основные", "key": "Level",
+      "label": "Fill level", "label_ru": "Уровень заполнения",
+      "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.1,
+      "requires_restart": true,
+      "help": "Changes the progress bar in the example HUD after restart.",
+      "help_ru": "Меняет заполнение шкалы в учебном HUD после перезапуска."
+    }
+  ]
+}

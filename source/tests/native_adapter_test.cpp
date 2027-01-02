@@ -1,16 +1,26 @@
 #define MCM_PAUSE_TEST
 #define MCM_NATIVE_ADAPTER_TEST
-#include "../src/pause_overlay.cpp"
+#include "../pause_overlay.cpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm;
 struct Sim {
  struct Value {int32_t i=0;float f=0;bool changed=false;};
  uint32_t seq=0,focus=0;int opens=0,closes=0;bool fail_modal=false;std::map<uint32_t,Value> values;
+ struct Watch {vise_gameui_settings_page_closed_fn fn=nullptr;void* user=nullptr;};
+ std::map<uint32_t,Watch> watches;int registrations=0,retirements=0;bool fail_watch=false;
+ void fire_close(uint32_t page){auto watch=watches.at(page);watch.fn(watch.user,page);}
+
  vise_gameui_api_v1 api(){
-  vise_gameui_api_v1 g{};g.size=sizeof g;g.available=1;g.ctx=this;
+  vise_gameui_api_v1 g{};g.size=sizeof g;g.version=VISE_GAMEUI_API_VERSION;g.available=1;g.ctx=this;
+  g.on_settings_page_closed=[](void*c,uint32_t id,vise_gameui_settings_page_closed_fn fn,void*user)->vise_status_t{
+   auto& m=*static_cast<Sim*>(c);
+   if(!fn){++m.retirements;return m.watches.erase(id)?VISE_OK:VISE_ERR_NOT_FOUND;}
+   ++m.registrations;if(m.fail_watch)return VISE_ERR_UNAVAILABLE;
+   m.watches[id]={fn,user};return VISE_OK;
+  };
   g.settings_page_create=[](void*c,const char*,uint32_t*out)->vise_status_t{*out=++static_cast<Sim*>(c)->seq;return VISE_OK;};
-  g.settings_page_destroy=[](void*c,uint32_t)->vise_status_t{static_cast<Sim*>(c)->values.clear();return VISE_OK;};
+  g.settings_page_destroy=[](void*c,uint32_t id)->vise_status_t{auto& m=*static_cast<Sim*>(c);m.values.clear();m.watches.erase(id);return VISE_OK;};
   g.settings_page_tab_add=[](void*c,uint32_t,const char*,uint32_t*out)->vise_status_t{*out=++static_cast<Sim*>(c)->seq;return VISE_OK;};
   g.settings_page_section_add=g.settings_page_tab_add;
   g.settings_page_row_add=[](void*c,uint32_t,const vise_gameui_settings_row_desc_v1*d,uint32_t*out)->vise_status_t{auto&s=*static_cast<Sim*>(c);*out=++s.seq;s.values[*out]={d->int_value,d->float_value,false};return VISE_OK;};
@@ -82,7 +92,7 @@ int main(){
  assert(a.native_apply_locked()==1&&a.f.saved_language==Language::English&&load_language(dir)==Language::English);
  a.close_native();a.native_ui.stop();
  {
-  Sim dual;auto dual_api=dual.api();Adapter b;b.started=true;b.dir=dir;
+  Sim dual;auto dual_api=dual.api();dual_api.size=offsetof(vise_gameui_api_v1,settings_page_row_set_visible_when);Adapter b;b.started=true;b.dir=dir;
   assert(b.f.session.receive(Reg,mod("fresh").dump()));
   auto cur=[&](const Mod&m,const Setting&v){return b.native_current(m,v);};
   auto en=native::snapshot(b.f.session,{},cur,Language::English);
@@ -131,6 +141,7 @@ int main(){
   // old renderer. Localization will be rebuilt on the next gameplay tick.
   assert(Adapter::select(&b,{})==1&&!b.native_active&&!b.active);
   detected_game_language.store(Language::English);
+  assert(dual.registrations==0); // unchanged VISE 1.2.2 host prefix
   b.native_ui.stop();b.native_alternate.clear();
  }
  {
@@ -168,6 +179,98 @@ int main(){
   cap.fail_modal=true;assert(!b.native_begin_capture(*row,now+std::chrono::seconds(37))&&b.native_capture_unavailable&&!b.native_capture_alert);
   b.close_native();b.native_ui.stop();
  }
+ // Documented VISE 1.3.0 page-close callback: immediate serialized close,
+ // no mutation from the callback itself, approved edits survive Back, same
+ // retained ID is safely rearmed, and old/missing/declined APIs use polling.
+ for(int variant=0;variant<5;++variant){
+  Sim host;Adapter b;b.started=true;b.dir=dir;b.load_journal(dir/("close-"+std::to_string(variant)+".json"));
+  b.assets.game=host.api();
+  if(variant==1)b.assets.game.size=offsetof(vise_gameui_api_v1,on_settings_page_closed); // truncated table, pointer remains deliberately nonnull
+  if(variant==2)b.assets.game.on_settings_page_closed=nullptr;
+  if(variant==3)host.fail_watch=true;
+  if(variant==4)b.assets.game.version=VISE_GAMEUI_API_VERSION+1;
+  assert(b.f.session.receive(Reg,mod("close").dump()));
+  auto cur=[&](const Mod&m,const Setting&v){return b.native_current(m,v);};
+  auto snap=native::snapshot(b.f.session,{},cur);
+  assert(snap&&b.native_ui.reg.build(b.assets.game,std::move(*snap),"MCM",Language::English));
+  const auto page=b.native_ui.reg.page_id;
+  const native::RegisteredRow* first=nullptr,*second=nullptr;
+  for(const auto& r:b.native_ui.reg.rows){auto& row=b.native_ui.reg.spec(r);if(row.id=="enabled"&&row.mod=="close")first=&r;if(row.id=="amount"&&row.mod=="close")second=&r;}
+  assert(first&&second);
+  b.draw_ready=true;b.last_draw=Clock::now();assert(Adapter::select(&b,{})==1&&b.native_active);
+  // Only an explicit Apply can approve the first draft.
+  host.values[first->id]={0,0,true};assert(b.native_poll(1u<<first->page));assert(b.native_apply_locked()==1);
+  host.values[second->id]={7,0,true};assert(b.native_poll(1u<<second->page));assert(b.f.drafts.size()==1&&b.f.approved.size()==1);
+  auto now=Clock::now();
+  if(variant==0){
+   assert(host.registrations==1&&host.watches.contains(page));
+   auto w=host.watches.at(page);w.fn(w.user,page+999);assert(!b.native_close_pending());
+   // Hold the normal adapter mutex: a VISE callback must never lock it.
+   {std::scoped_lock lock(b.mu);host.fire_close(page);assert(b.native_close_pending());assert(b.native_active&&b.f.drafts.size()==1&&b.f.approved.size()==1);}
+   // A stale gesture cannot approve the unapproved edit after a real exit.
+   assert(b.native_apply_locked()==0&&b.journal.size()==1);
+   b.native_capture_return=now+std::chrono::seconds(1);
+   b.observe_native(now);assert(!b.native_active&&!b.native_capture_return.time_since_epoch().count());
+  }else{
+   assert(host.watches.empty()&&host.registrations==(variant==3?1:0));
+   b.native_ui.open_state=false;b.native_seen=now;
+   b.observe_native(now+std::chrono::milliseconds(500));assert(b.native_active);
+   b.observe_native(now+std::chrono::milliseconds(800));assert(!b.native_active);
+  }
+  assert(b.f.drafts.empty()&&b.f.approved.size()==1&&b.journal.size()==1&&b.f.session.take_commands().empty());
+  if(variant==0){
+   // Repeat visits reuse the prepared page; registrar drains prior callbacks
+   // before accepting another open. No old close signal can close the visit.
+   b.last_draw=Clock::now();assert(Adapter::select(&b,{})==1&&b.native_active);
+   assert(host.registrations==2&&host.retirements==1&&!b.native_close_pending());
+   host.values[second->id]={9,0,true};assert(b.native_poll(1u<<second->page));
+   host.fire_close(page);
+   // Immediate reselection (no intervening tick/render) still discards Back.
+   b.last_draw=Clock::now();assert(Adapter::select(&b,{})==1&&b.native_active&&b.f.drafts.empty());
+   assert(host.registrations==3&&host.retirements==2&&!b.native_close_pending());
+   // Already-destroyed page silently loses registration; explicit unregister
+   // must still drain and accept VISE_ERR_NOT_FOUND.
+   host.watches.erase(page);
+   b.stop();assert(host.retirements==3&&host.watches.empty()&&b.native_watched_page==0);
+  }else b.stop();
+ }
+ // Native website action is a separate explicit Press pair. Navigation,
+ // Apply, unchanged action count, stale identity and wrong focus never launch.
+ {
+  Sim host;Adapter b;b.started=true;b.dir=dir;b.assets.game=host.api();
+  auto schema=mod("linktest");schema["website"]="https://github.com/TestAuthor/Repo/releases";
+  assert(b.f.session.receive(Reg,schema.dump()));const auto generation=b.f.session.registered().at("linktest").generation;
+  b.f.inventory_cache.entries={{"linktest","With site","1.0","packages/linktest",false,true,false,"Author description",""},
+                               {"nosite","No site","1.0","packages/nosite",false,true,false,"Read only",""},
+                               {"badsite","Bad site","1.0","packages/badsite",false,true,false,"Bad URL","","https://github.com.evil/a/b"}};
+  std::vector<native::InventoryLine> items;
+  for(const auto& item:b.f.inventory_cache.entries)items.push_back({item.name,item.version,item.disabled,item.description,item.description_ru,item.source,installed_website(item,b.f.session)});
+  auto cur=[&](const Mod&m,const Setting&v){return b.native_current(m,v);};
+  auto snap=native::snapshot(b.f.session,items,cur,Language::English);assert(snap);
+  assert(b.native_ui.reg.build(b.assets.game,std::move(*snap),"MCM",Language::English));
+  uint32_t link=0,no_link=0,bad_link=0;
+  for(const auto& binding:b.native_ui.reg.rows)if(binding.page==1){
+   const auto& row=b.native_ui.reg.spec(binding);
+   if(row.type==native::RowType::Website){link=binding.id;assert(row.help.find("Author description")!=row.help.npos&&row.help.find("Version: v 1.0")!=row.help.npos&&row.help.find("Open page in browser: github.com")!=row.help.npos);}
+   else if(row.label=="No site"){no_link=binding.id;assert(row.type==native::RowType::Information);}
+   else if(row.label=="Bad site"){bad_link=binding.id;assert(row.type==native::RowType::Information);}
+  }
+  assert(link&&no_link&&bad_link);b.native_active=true;assert(b.native_ui.open());host.focus=link;
+  host.values[link]={3,0,true};assert(b.native_poll(1u<<1)&&!b.website_job);assert(b.native_apply_locked()==0&&!b.website_job);
+  auto press=b.native_website_before();assert(press&&press->count==3);b.native_website_after(*press);assert(!b.website_job);
+  press=b.native_website_before();host.values[link]={4,0,true};host.focus=no_link;b.native_website_after(*press);assert(!b.website_job);
+  assert(!b.native_website_before());host.focus=bad_link;assert(!b.native_website_before());host.focus=link;
+  press=b.native_website_before();assert(press);host.values[link]={5,0,true};schema["website"]="https://vise.website/mod/new-page";assert(b.f.session.receive(Reg,schema.dump()));
+  assert(b.f.session.registered().at("linktest").generation==generation);b.native_website_after(*press);assert(!b.website_job);
+  assert(!b.native_website_before());schema["website"]="https://github.com/TestAuthor/Repo/releases";assert(b.f.session.receive(Reg,schema.dump()));
+  press=b.native_website_before();assert(press&&press->count==5);host.values[link]={6,0,true};b.native_website_after(*press);
+  assert(b.website_job&&b.website_job->target.url=="https://github.com/TestAuthor/Repo/releases"&&b.website_job->target.source=="packages/linktest");
+  assert(b.f.drafts.empty()&&b.f.approved.empty()&&b.journal.empty());
+  b.website_job.reset();b.native_website_after(*press);assert(!b.website_job); // consumed flag
+  press=b.native_website_before();assert(press);host.values[link]={7,0,true};b.native_website_after(*press);assert(!b.website_job); // rate limit
+  b.next_website={};press=b.native_website_before();host.values[link]={9,0,true};b.native_website_after(*press);assert(!b.website_job); // ambiguous count delta
+  b.stop();assert(!b.website_job);
+ }
  fs::remove_all(dir);
- std::cout<<"PASS: native series same-ID isolation; reset only selected mod; explicit durable Apply via footer; direct list-language changes persist both directions; no writes for drafts; stale and invalid row values rejected; native key action, Ctrl chord, clear/cancel, timeout, modal refusal and explicit Apply\n";
+ std::cout<<"PASS: native series same-ID isolation; reset only selected mod; explicit durable Apply via footer; direct list-language changes persist both directions; no writes for drafts; stale and invalid row values rejected; native key action, Ctrl chord, clear/cancel, timeout, modal refusal and explicit Apply; VISE close callback/reopen/Back and legacy host fallback/shutdown\n";
 }

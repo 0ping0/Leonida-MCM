@@ -1,8 +1,0 @@
-{
-  "schema": "vise.mod.v1",
-  "id": "leonida_mcm_example",
-  "name": "Leonida MCM Example",
-  "version": "0.1.6",
-  "entry": "scripts/main.luau",
-  "load_order": 0
-}

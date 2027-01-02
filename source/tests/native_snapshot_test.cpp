@@ -1,4 +1,4 @@
-#include "../src/native_snapshot.hpp"
+#include "../native_snapshot.hpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm;

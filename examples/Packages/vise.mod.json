@@ -1,0 +1,11 @@
+{
+  "schema": "vise.mod.v1",
+  "id": "leonida_mcm_json_example",
+  "name": "JSON INI Example",
+  "version": "0.1.1",
+  "website": "https://github.com/0ping0/Leonida-MCM",
+  "description": "Read-only HUD demonstrating MCM's declarative INI settings after restart.",
+  "description_ru": "Учебный HUD, показывающий INI-настройки MCM после перезапуска.",
+  "plugins": ["plugins/LeonidaMCMJsonIniExample.asi"],
+  "load_order": 0
+}

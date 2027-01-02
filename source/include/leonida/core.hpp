@@ -14,6 +14,7 @@
 #include <vector>
 #include <utility>
 #include "localization.hpp"
+#include "website.hpp"
 namespace mcm {
 using J=nlohmann::json;
 using Clock=std::chrono::steady_clock;
@@ -63,7 +64,7 @@ struct Series {
     bool operator==(const Series&) const = default;
 };
 struct Mod {
-    std::string id,title,version,title_ru;
+    std::string id,title,version,title_ru,website;
     std::optional<Series> series;
     std::vector<Setting> settings;
     uint64_t generation=0,seen=0;
@@ -132,6 +133,7 @@ inline std::optional<Mod> decode_mod(const J& j){
     Mod m; m.id=str(j,"mod_id");m.title=str(j,"title");m.version=str(j,"version");
     if(!id_ok(m.id)||!text_ok(m.title,96)||!text_ok(m.version,64,true))return {};
     m.title_ru=optional_translation(j,"title_ru",96);
+    m.website=website_url(str(j,"website"));
     m.series=decode_series(j);
     auto ls=j.find("settings");
     if(ls==j.end()||(!ls->is_array()&&!(ls->is_object()&&ls->empty()))||ls->size()>MaxSettings)return {};
@@ -225,6 +227,7 @@ struct Core {
             m->seen=epoch;
             if(old!=mods.end()&&old->second.same(*m)){
                 old->second.seen=epoch;
+                old->second.website=std::move(m->website); // presentation only; never invalidates settings schema
                 for(size_t i=0;i<m->settings.size();++i){
                     auto& s=old->second.settings[i];auto* b=binding(id,s.id);
                     if(b&&b->pending)continue;

@@ -1,4 +1,4 @@
-#include "../src/native_registration.hpp"
+#include "../native_registration.hpp"
 #include <cassert>
 #include <map>
 #include <iostream>
@@ -44,7 +44,7 @@ int main(){
   if(i<3)decl["series"]={{"id","author.series"},{"title","Series"}};
   assert(session.receive(Reg,decl.dump()));
  }
- auto build_snapshot=[&]{return snapshot(session,{{"Installed","1.2",false}},[](const Mod&,const Setting&s){return s.value;});};
+ auto build_snapshot=[&]{return snapshot(session,{{"Installed","1.2",false},{"Official page","1.3",false,"About","","packages/site","https://github.com/owner/repo"}},[](const Mod&,const Setting&s){return s.value;});};
  Mock mock;auto api=mock.api();NativeRegistration reg;
  auto snap=build_snapshot();assert(snap&&snap->pages.size()==16);
  assert(reg.build(api,std::move(*snap),"Leonida MCM",mcm::Language::English));
@@ -56,6 +56,7 @@ int main(){
   if(r.mod=="mod10"||r.mod=="mod11"||r.mod=="mod12"){++group_rows;assert(reg.snap.pages[rr.page].series);}
   assert(r.type!=RowType::Apply);
   if(r.type==RowType::Information)assert(mock.row_kind[rr.id]==VISE_SETTINGS_ROW_LIST);
+  if(r.type==RowType::Website)assert(mock.row_kind[rr.id]==VISE_SETTINGS_ROW_ACTION);
  }
  assert(group_rows==6);
  Mock alt_mock;auto alt_api=alt_mock.api();NativeRegistration alt;

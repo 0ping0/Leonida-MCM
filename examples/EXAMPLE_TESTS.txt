@@ -1,0 +1,4 @@
+Leonida MCM developer examples (0.1.3, HUD revision)
+Prior folder layout: actual GTA/VISE 1.3.0 confirmed all 3 examples loaded, native and Luau SET/ACK and JSON INI save/restart.
+HUD revision: Luau 0.1.7 passed 3 mock tests, preserving settings and input behavior. Native C++ 0.1.1 and JSON INI 0.1.1 Win64 ASIs compiled; native mock and actual portable MCM core protocol test, JSON config/HUD and manifest tests passed. Heartbeat gates the overlay until a recent script tick; mock inactivity tested. Not a direct menu-state query; actual menu hiding after this revision is not game-tested.
+No changes to MCM 0.1.3, gameplay, INI format or storage keys. Existing settings should be preserved. No automatic publication or runtime updates.

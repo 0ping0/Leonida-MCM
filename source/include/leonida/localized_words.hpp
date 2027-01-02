@@ -14,7 +14,7 @@ struct LocalizedWord {
     std::array<std::string_view, 11> translations;
 };
 
-inline constexpr std::array<LocalizedWord, 64> localized_words{{
+inline constexpr std::array<LocalizedWord, 67> localized_words{{
     {" (disabled)", {
         " (désactivé)",
         " (deaktiviert)",
@@ -833,6 +833,21 @@ inline constexpr std::array<LocalizedWord, 64> localized_words{{
         "バージョン: ",
         "版本：",
         "版本："
+    }},
+    {"Open page in browser: ", {
+        "Ouvrir la page dans le navigateur : ", "Seite im Browser öffnen: ", "Apri la pagina nel browser: ",
+        "Abrir página en el navegador: ", "Abrir página en el navegador: ", "Abrir página no navegador: ",
+        "Otwórz stronę w przeglądarce: ", "브라우저에서 페이지 열기: ", "ブラウザーでページを開く: ",
+        "在浏览器中打开页面：", "在瀏覽器中開啟頁面："
+    }},
+    {"Open website", {
+        "Ouvrir le site", "Website öffnen", "Apri sito", "Abrir sitio web", "Abrir sitio web", "Abrir site",
+        "Otwórz witrynę", "웹사이트 열기", "サイトを開く", "打开网站", "開啟網站"
+    }},
+    {"Closes in: ", {
+        "Fermeture dans : ", "Schließt in: ", "Chiusura tra: ", "Se cierra en: ",
+        "Se cierra en: ", "Fecha em: ", "Zamknięcie za: ", "닫히기까지: ",
+        "閉じるまで：", "关闭倒计时：", "關閉倒數："
     }},
     {"Yes", {
         "Oui",

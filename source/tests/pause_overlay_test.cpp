@@ -1,5 +1,5 @@
 #define MCM_PAUSE_TEST
-#include "../src/pause_overlay.cpp"
+#include "../pause_overlay.cpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm;
@@ -20,14 +20,14 @@ struct DrawRect {float x,y,w,h,r,g,b,a,radius;};
 static std::vector<DrawRect> control_draws;
 static bool capture_controls=false;
 static bool capture_text=false;static std::vector<std::string> drawn_text;
-struct DrawText {float x,y,size;std::string value;};
+struct DrawText {float x,y,size;std::string value;float r,g,b;};
 static std::vector<DrawText> control_texts;
 static void VISE_CALL rect(void*,float x,float y,float w,float h,float r,float g,float b,float a,float radius){
     ++draws;if(capture_controls)control_draws.push_back({x,y,w,h,r,g,b,a,radius});
 }
-static void VISE_CALL txt(void*,float x,float y,vise_str_view_t t,float scale,float,float,float,float,int32_t){
+static void VISE_CALL txt(void*,float x,float y,vise_str_view_t t,float scale,float r,float g,float b,float,int32_t){
     ++draws;if(capture_text)drawn_text.emplace_back(t.data,t.len);
-    if(capture_controls)control_texts.push_back({x,y,scale*22.f,std::string(t.data,t.len)});
+    if(capture_controls)control_texts.push_back({x,y,scale*22.f,std::string(t.data,t.len),r,g,b});
 }
 static uint32_t next_canvas=100;static int uploaded=0,local_draws=0,destroyed=0;
 static std::map<uint32_t,std::pair<uint32_t,uint32_t>> canvas_sizes;
@@ -74,7 +74,8 @@ int main(int argc,char** argv){
     assert(release_state(0)==ReleaseState::Unknown);
     assert(release_state(encode({0,0,0}))==ReleaseState::Experimental);
     assert(release_state(encode({0,1,1}))==ReleaseState::Experimental);
-    assert(release_state(encode({0,1,2}))==ReleaseState::Current);
+    assert(release_state(encode({0,1,2}))==ReleaseState::Experimental);
+    assert(release_state(encode({0,1,3}))==ReleaseState::Current);
     assert(release_state(encode({0,1,10}))==ReleaseState::UpdateAvailable);
     assert(release_state(encode({1,0,0}))==ReleaseState::UpdateAvailable);
     assert(release_text(pack_release({999999,100,2}))=="999999.100.2");
@@ -85,15 +86,30 @@ int main(int argc,char** argv){
         for(int sec=0;sec<8;++sec)notice.notify_update(nt+std::chrono::seconds(sec));assert(notice.update_notice.title.empty());
         notice.notify_update(nt+std::chrono::seconds(8));assert(notice.update_notice.title==title&&notice.update_notice.body==body);
         drawn_text.clear();capture_text=true;notice.active=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(8));assert(drawn_text.empty());notice.active=false;
-        notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(8));capture_text=false;
-        if(title.empty())assert(drawn_text.empty());else assert(drawn_text.size()==2&&drawn_text[0]==title&&drawn_text[1]==body);
+        control_draws.clear();control_texts.clear();capture_controls=true;
+        notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(8));capture_controls=capture_text=false;
+        if(title.empty())assert(drawn_text.empty());else {
+            auto prefix=std::string(tr(language,"Closes in: ","До закрытия: "));
+            assert(drawn_text.size()==3&&drawn_text[0]==title&&drawn_text[1]==body&&drawn_text[2]==prefix+"00:12");
+            assert(control_draws.size()==2&&control_draws[0].w==480.f&&control_draws[0].h==88.f);
+            assert(control_texts.size()==3&&control_texts[2].size<control_texts[1].size&&control_texts[2].size<control_texts[0].size);
+            assert(control_texts[2].y>control_texts[1].y&&control_texts[2].y+control_texts[2].size<control_draws[0].y+control_draws[0].h);
+            assert(control_texts[2].r==control_texts[2].g&&control_texts[2].r<.7f&&control_texts[2].b<.7f);
+            notice.notify_update(nt+std::chrono::seconds(9));
+            drawn_text.clear();capture_text=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(9));capture_text=false;
+            assert(drawn_text.size()==3&&drawn_text[2]==prefix+"00:11");
+            notice.notify_update(nt+std::chrono::seconds(19));
+            drawn_text.clear();capture_text=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(19)+std::chrono::milliseconds(999));capture_text=false;
+            assert(drawn_text.size()==3&&drawn_text[2]==prefix+"00:01");
+        }
         notice.notify_update(nt+std::chrono::seconds(20));drawn_text.clear();capture_text=true;notice.draw_update_notice(hud_draw,nt+std::chrono::seconds(20));capture_text=false;assert(drawn_text.empty());
         notice.update_notice.reset();assert(!notice.update_notice.pending());
     };
     check(encode({0,2,0}),Language::English,"Leonida MCM v0.2.0","Update available on GitHub.");
-    check(encode({0,1,1}),Language::Russian,"Leonida MCM v0.1.2","Экспериментальная версия.");
-    check(encode({0,1,1}),Language::English,"Leonida MCM v0.1.2","Experimental version.");
-    check(encode({0,1,2}),Language::Russian,"","");check(0,Language::Russian,"","");check(ReleaseCheckFailed,Language::Russian,"","");
+    check(encode({0,1,1}),Language::Russian,"Leonida MCM v0.1.3","Экспериментальная версия.");
+    check(encode({0,1,1}),Language::English,"Leonida MCM v0.1.3","Experimental version.");
+    check(encode({0,1,3}),Language::Russian,"","");check(0,Language::Russian,"","");check(ReleaseCheckFailed,Language::Russian,"","");
+    for(int i=2;i<LanguageCount-1;++i)assert(tr(Language(i),"Closes in: ","До закрытия: ")!="Closes in: ");
     UpdateNotice gap;assert(!gap.ready(nt));assert(!gap.ready(nt+std::chrono::seconds(10))); // loading or paused: reset timer
     assert(keybind_name(0x361,Language::English)=="Ctrl+Shift+Num 1");
     assert(keybind_name(0x175,Language::Russian)=="Ctrl+F6");
@@ -407,7 +423,7 @@ int main(int argc,char** argv){
     fs::create_directories(invroot/"mods");fs::create_directories(invroot/"scripts");
     auto write_text=[](const fs::path& path,const std::string& data){std::ofstream w(path,std::ios::binary);w.write(data.data(),static_cast<std::streamsize>(data.size()));assert(w.good());};
     auto manifest=[](std::string id,std::string version){return J{{"schema","vise.mod.v1"},{"id",id},{"name",id},{"version",version}};};
-    auto inv_alpha=manifest("alpha","2.7-beta");inv_alpha["plugins"]={"plugins/shadow.asi"};inv_alpha["description"]="Author description";inv_alpha["description_ru"]="Описание автора";
+    auto inv_alpha=manifest("alpha","2.7-beta");inv_alpha["plugins"]={"plugins/shadow.asi"};inv_alpha["description"]="Author description";inv_alpha["description_ru"]="Описание автора";inv_alpha["website"]="https://vise.website/mod/alpha";
     write_text(invroot/"packages/alpha/vise.mod.json",inv_alpha.dump());
     write_text(invroot/"packages/.disabled/alpha/vise.mod.json",manifest("alpha","0.1").dump());
     // Minimal PE64 with true standard version resource, not a byte-string guess.
@@ -429,6 +445,17 @@ int main(int argc,char** argv){
     auto plugin=invroot/"plugins/versioned.asi";write_text(plugin,binary());
     assert(pe::version(plugin)=="3.4.5.6");
     write_text(invroot/"plugins/shadow.asi",binary());write_text(invroot/"packages/alpha/plugins/shadow.asi",binary());
+    // Manifest wins; an absent version may use only an explicitly declared
+    // single ordinary ASI/DLL with actual PE VERSIONINFO. Ambiguity stays unknown.
+    auto nover=manifest("alpha","");nover["plugins"]={"plugins/shadow.asi"};
+    assert(package_version(invroot/"packages/alpha",inv_alpha)=="2.7-beta");
+    assert(package_version(invroot/"packages/alpha",nover)=="3.4.5.6");
+    nover["plugins"]={"plugins/shadow.asi","plugins/other.asi"};
+    assert(package_version(invroot/"packages/alpha",nover).empty());
+    nover["plugins"]={"../alpha/plugins/shadow.asi"};
+    assert(package_version(invroot/"packages/alpha",nover).empty());
+    nover["plugins"]={"plugins/shadow-9.9.asi"};
+    assert(package_version(invroot/"packages/alpha",nover).empty());
     write_text(invroot/"mods/versioned.asi",binary()); // same basename already in plugins
     put32(0x2b0,0);put32(0x2b4,0);put32(0x2b8,0x00070008);put32(0x2bc,9);
     auto dll=invroot/"mods/product.dll";write_text(dll,binary());assert(pe::version(dll)=="7.8.0.9");
@@ -442,7 +469,7 @@ int main(int argc,char** argv){
     auto scanned=inventory(invroot/"packages",invroot);
     assert(scanned.available&&!scanned.partial&&scanned.entries.size()==5);
     auto description=std::find_if(scanned.entries.begin(),scanned.entries.end(),[](const auto& e){return e.id=="alpha";});
-    assert(description!=scanned.entries.end()&&description->description=="Author description"&&description->description_ru=="Описание автора");
+    assert(description!=scanned.entries.end()&&description->description=="Author description"&&description->description_ru=="Описание автора"&&description->website=="https://vise.website/mod/alpha");
     auto has=[&](std::string_view name,std::string_view version){
         return std::count_if(scanned.entries.begin(),scanned.entries.end(),[&](const auto& e){return e.name==name&&e.version==version&&!e.disabled;})==1;
     };
@@ -452,6 +479,22 @@ int main(int argc,char** argv){
     for(auto expected:{"v 2.7-beta","v 3.4.5.6","v 7.8.0.9","Unknown"})assert(std::find(drawn_text.begin(),drawn_text.end(),expected)!=drawn_text.end());
     inv.f.session.set_language(Language::Russian);drawn_text.clear();capture_text=true;Adapter::render(&inv,&d);capture_text=false;
     assert(std::find(drawn_text.begin(),drawn_text.end(),"Неизвестна")!=drawn_text.end());
+    // Metadata URL validation and exact entry identity; real browser launch is
+    // disabled at compile time in MCM_PAUSE_TEST.
+    for(auto url:{"https://github.com/owner/repo","https://github.com/0ping0/Leonida-MCM/releases","https://vise.website/mod/leonida-mcm"})assert(website_valid(url));
+    for(auto url:{"http://github.com/o/r","file:///x","https://github.com.evil/o/r","https://github.com@evil/o/r","https://github.com:443/o/r","https://github.com/o/r?download=1","https://github.com/o/r#tag","https://github.com/o/%2e%2e","https://github.com/o/../r","https://github.com/o/r/issues","https://github.com/SETTINGS/profile","https://github.com/o/r/","https://vise.website/mod/a_b","https://vise.website/mod/a/b","https://vise.website/mod/a\\b","https://github.com/o/r\n"})assert(!website_valid(url));
+    assert(!website_valid(std::string("https://github.com/o/r\0evil",27)));
+    inv.f.session.set_language(Language::English);inv.f.focus=std::size_t(description-scanned.entries.begin());inv.f.normalize();
+    auto target=inv.f.focused_website();assert(target&&target->url=="https://vise.website/mod/alpha");
+     inv.compat_website_shown.reset();auto link_time=Clock::now();inv.opened=link_time-std::chrono::seconds(1);inv.last_draw=link_time;
+    vise_pause_command_v1 click{};click.kind=VISE_PAUSE_CMD_ACCEPT;
+    assert(Adapter::command(&inv,{},&click)==1&&!inv.website_job); // not rendered
+    inv.last_accept={};inv.compat_website_shown=target;inv.f.inventory_cache.entries[inv.f.focus].website="https://github.com/owner/other";
+    assert(Adapter::command(&inv,{},&click)==1&&!inv.website_job); // identity changed
+    inv.last_accept={};inv.f.inventory_cache.entries[inv.f.focus].website=target->url;
+    inv.f.navigate(Nav::Down);assert(!inv.website_job);inv.f.navigate(Nav::Up);
+    assert(Adapter::command(&inv,{},&click)==1&&inv.website_job&&inv.website_job->target==*target);
+    inv.website_job.reset();inv.last_accept={};assert(Adapter::command(&inv,{},&click)==1&&!inv.website_job); // rate-limited
     std::filesystem::remove_all(invroot);
     vise_pause_command_v1 cmd{};cmd.kind=VISE_PAUSE_CMD_ACCEPT;
     assert(Adapter::command(&a,handle,&cmd)==1&&a.active);

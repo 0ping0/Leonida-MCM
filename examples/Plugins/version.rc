@@ -1,0 +1,25 @@
+// Standard, non-executable PE version metadata for Installed Mods.
+#include <winver.h>
+1 VERSIONINFO
+FILEVERSION 0,1,1,0
+PRODUCTVERSION 0,1,1,0
+FILEFLAGSMASK 0x3fL
+FILEOS 0x40004L
+FILETYPE 2L
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "Leonida MCM Native C++ Example"
+   VALUE "FileVersion", "0.1.1.0"
+   VALUE "ProductName", "Leonida MCM Developer Examples"
+   VALUE "ProductVersion", "0.1.1.0"
+   VALUE "OriginalFilename", "LeonidaMCMNativeExample.asi"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

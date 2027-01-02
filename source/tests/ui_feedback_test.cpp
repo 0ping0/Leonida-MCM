@@ -1,5 +1,5 @@
 #define MCM_PAUSE_TEST
-#include "../src/pause_overlay.cpp"
+#include "../pause_overlay.cpp"
 #include <cassert>
 #include <iostream>
 using namespace mcm;
